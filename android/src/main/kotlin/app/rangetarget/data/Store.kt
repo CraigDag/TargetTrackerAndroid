@@ -1,5 +1,9 @@
 package app.rangetarget.data
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
@@ -56,6 +60,41 @@ class Store(private val root: File) {
 
     fun newId(): String = UUID.randomUUID().toString().take(8)
 
+    /** A file named relative to the data folder, such as a kit photo. */
+    fun file(name: String) = File(root, name)
+
+    /**
+     * Keeps a copy of [source] as a kit photo: turned upright and made smaller
+     * (long side about 1280 px), so kit photos stay small. Returns its name.
+     */
+    fun saveKitPhoto(id: String, source: File): String {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(source.path, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= KIT_PHOTO_PX) sample *= 2
+        val raw = BitmapFactory.decodeFile(source.path, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: error("Couldn't read that photo")
+        val turn = when (runCatching { ExifInterface(source.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }.getOrDefault(1)) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f; ExifInterface.ORIENTATION_ROTATE_180 -> 180f; ExifInterface.ORIENTATION_ROTATE_270 -> 270f; else -> 0f
+        }
+        val k = minOf(1f, KIT_PHOTO_PX.toFloat() / maxOf(raw.width, raw.height))
+        val m = Matrix().apply { postScale(k, k); postRotate(turn) }
+        val out = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+        val name = "$KIT_PHOTOS/$id-${System.currentTimeMillis()}.jpg"
+        val f = file(name).apply { parentFile?.mkdirs() }
+        f.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+        if (out !== raw) out.recycle()
+        raw.recycle()
+        return name
+    }
+
+    /** Removes a kit photo that nothing uses any more. */
+    fun deleteKitPhoto(name: String?) {
+        if (name == null || !name.startsWith("$KIT_PHOTOS/")) return
+        val k = _kit.value
+        if ((k.guns + k.ammo + k.targets).none { it.kitPhoto == name }) file(name).delete()
+    }
+
     /**
      * Adds what an "Export everything" backup holds: sessions not already on this
      * phone (with their photos) and kit items not already here. Nothing on the
@@ -92,6 +131,11 @@ class Store(private val root: File) {
                 val ammo = inK.ammo.filter { a -> k.ammo.none { it.id == a.id } }
                 val targets = inK.targets.filter { t -> k.targets.none { it.id == t.id } }
                 kitAdded = guns.size + ammo.size + targets.size
+                // Bring their photos along (only names inside the kit photo folder).
+                (guns + ammo + targets).mapNotNull { it.kitPhoto }.filter { it.startsWith("$KIT_PHOTOS/") && !it.contains("..") }.forEach { name ->
+                    val from = File(tmp, name)
+                    if (from.isFile && !file(name).exists()) from.copyTo(file(name))
+                }
                 if (kitAdded > 0) saveKit(k.copy(guns = k.guns + guns, ammo = k.ammo + ammo, targets = k.targets + targets))
             }
             _sessions.value = loadSessions()
@@ -103,6 +147,11 @@ class Store(private val root: File) {
 
     fun gun(id: String?) = id?.let { g -> _kit.value.guns.firstOrNull { it.id == g } }
     fun ammo(id: String?) = id?.let { a -> _kit.value.ammo.firstOrNull { it.id == a } }
+
+    companion object {
+        const val KIT_PHOTOS = "kit-photos"
+        const val KIT_PHOTO_PX = 1280
+    }
 
     private fun loadSessions(): List<StoredSession> =
         (sessionsDir.listFiles() ?: emptyArray()).mapNotNull { d ->

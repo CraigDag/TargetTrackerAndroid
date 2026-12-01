@@ -27,6 +27,10 @@ import app.rangetarget.data.HOLDS
 import app.rangetarget.data.PACES
 import app.rangetarget.data.StoredSession
 import app.rangetarget.data.TargetItem
+import app.rangetarget.data.kitPhoto
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import rangetarget.core.RangeTarget
 import java.io.File
 
@@ -132,9 +136,9 @@ fun MarkupScreen(app: RangeApp, nav: NavHostController) {
 // ---------------------------------------------------------------- my kit
 
 @Composable
-fun KitScreen(app: RangeApp, nav: NavHostController) {
+fun KitScreen(app: RangeApp, nav: NavHostController, startTab: String = "Guns") {
     val kit by app.store.kit.collectAsState()
-    var tab by remember { mutableStateOf("Guns") }
+    var tab by remember { mutableStateOf(startTab) }
     var editing by remember { mutableStateOf<Any?>(null) }
     Screen("My kit", onBack = { nav.popBackStack() }, bottom = {
         MainButton("Add ${when (tab) { "Guns" -> "a gun"; "Ammo" -> "ammo"; else -> "a target" }}") {
@@ -147,21 +151,24 @@ fun KitScreen(app: RangeApp, nav: NavHostController) {
         }
         when (tab) {
             "Guns" -> { if (kit.guns.isEmpty()) Muted("No guns yet. The same model with a different sight is a separate entry.")
-                kit.guns.forEach { g -> KitRow(g.name, listOf(g.calibre, g.sight, g.clubNumber.takeIf { it.isNotBlank() }?.let { "club no. $it" } ?: "")) { editing = g } } }
+                kit.guns.forEach { g -> KitRow(app, g.photo, g.name, listOf(g.calibre, g.sight, g.clubNumber.takeIf { it.isNotBlank() }?.let { "club no. $it" } ?: "")) { editing = g } } }
             "Ammo" -> { if (kit.ammo.isEmpty()) Muted("No ammo yet.")
-                kit.ammo.forEach { a -> KitRow(a.name, listOf(a.brand, a.calibre, a.bulletWeightGr.takeIf { it.isNotBlank() }?.let { "$it gr" } ?: "", a.bulletType)) { editing = a } } }
+                kit.ammo.forEach { a -> KitRow(app, a.photo, a.name, listOf(a.brand, a.calibre, a.bulletWeightGr.takeIf { it.isNotBlank() }?.let { "$it gr" } ?: "", a.bulletType)) { editing = a } } }
             else -> { if (kit.targets.isEmpty()) Muted("No targets yet. This version measures only the ISSF 25 m precision card; other targets can be listed for later.")
-                kit.targets.forEach { t -> KitRow(t.name, listOf(t.type)) { editing = t } } }
+                kit.targets.forEach { t -> KitRow(app, t.photo, t.name, listOf(t.type)) { editing = t } } }
         }
     }
-    editing?.let { item -> KitDialog(item, onClose = { editing = null }, onSave = { saved ->
+    editing?.let { item -> KitDialog(app, item, onClose = { editing = null }, onSave = { saved ->
         val k = app.store.kit.value
+        val before = item.kitPhoto
         app.store.saveKit(when (saved) {
-            is Gun -> k.copy(guns = k.guns.filter { it.id != saved.id } + saved)
-            is Ammo -> k.copy(ammo = k.ammo.filter { it.id != saved.id } + saved)
-            is TargetItem -> k.copy(targets = k.targets.filter { it.id != saved.id } + saved)
+            is Gun -> k.copy(guns = k.guns.map { if (it.id == saved.id) saved else it }.let { l -> if (l.any { it.id == saved.id }) l else l + saved })
+            is Ammo -> k.copy(ammo = k.ammo.map { if (it.id == saved.id) saved else it }.let { l -> if (l.any { it.id == saved.id }) l else l + saved })
+            is TargetItem -> k.copy(targets = k.targets.map { if (it.id == saved.id) saved else it }.let { l -> if (l.any { it.id == saved.id }) l else l + saved })
             else -> k
-        }); editing = null
+        })
+        if (before != saved.kitPhoto) app.store.deleteKitPhoto(before)
+        editing = null
     }, onDelete = { del ->
         val k = app.store.kit.value
         app.store.saveKit(when (del) {
@@ -169,18 +176,39 @@ fun KitScreen(app: RangeApp, nav: NavHostController) {
             is Ammo -> k.copy(ammo = k.ammo.filter { it.id != del.id })
             is TargetItem -> k.copy(targets = k.targets.filter { it.id != del.id })
             else -> k
-        }); editing = null
+        })
+        app.store.deleteKitPhoto(del.kitPhoto)
+        editing = null
     }) }
 }
 
 @Composable
-private fun KitRow(name: String, details: List<String>, onClick: () -> Unit) = Panel(Modifier.clickable(onClick = onClick)) {
-    Text(name.ifBlank { "(no name)" }, fontWeight = FontWeight.SemiBold)
-    details.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { Muted(it.joinToString(" · ")) }
+private fun KitRow(app: RangeApp, photo: String?, name: String, details: List<String>, onClick: () -> Unit) = Panel(Modifier.clickable(onClick = onClick)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        photo?.let { PhotoThumb(app.store.file(it), Modifier.size(52.dp)) }
+        Column(Modifier.weight(1f)) {
+            Text(name.ifBlank { "(no name)" }, fontWeight = FontWeight.SemiBold)
+            details.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { Muted(it.joinToString(" · ")) }
+        }
+    }
 }
 
 @Composable
-private fun KitDialog(item: Any, onClose: () -> Unit, onSave: (Any) -> Unit, onDelete: (Any) -> Unit) {
+private fun KitDialog(app: RangeApp, item: Any, onClose: () -> Unit, onSave: (Any) -> Unit, onDelete: (Any) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var photo by remember(item) { mutableStateOf(item.kitPhoto) }
+    var photoProblem by remember(item) { mutableStateOf<String?>(null) }
+    val itemId = when (item) { is Gun -> item.id; is Ammo -> item.id; is TargetItem -> item.id; else -> "kit" }
+    val source = rememberPhotoSource(onPhoto = { f ->
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { app.store.saveKitPhoto(itemId, f) } }
+                .onSuccess { new -> if (photo != item.kitPhoto) app.store.deleteKitPhoto(photo); photo = new; photoProblem = null }
+                .onFailure { photoProblem = "Couldn't keep that photo" }
+            f.delete()
+        }
+    }, onError = { photoProblem = it })
+    // A photo taken here but not saved is thrown away.
+    val close = { if (photo != item.kitPhoto) app.store.deleteKitPhoto(photo); onClose() }
     // Field name to value, in order. Only the name is required.
     val fields = remember(item) {
         mutableStateListOf(*when (item) {
@@ -193,7 +221,7 @@ private fun KitDialog(item: Any, onClose: () -> Unit, onSave: (Any) -> Unit, onD
     }
     val choices = mapOf("Sight" to listOf("Iron Sight", "Red Dot", "Other"), "Bullet type" to listOf("Full metal jacket", "Lead round nose", "Wadcutter", "Other"))
     fun v(i: Int) = fields[i].second.trim()
-    AlertDialog(onClose,
+    AlertDialog(close,
         title = { Text(when (item) { is Gun -> "Gun"; is Ammo -> "Ammo"; else -> "Target" }) },
         text = {
             Column(Modifier.verticalScrollSafe(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -207,20 +235,27 @@ private fun KitDialog(item: Any, onClose: () -> Unit, onSave: (Any) -> Unit, onD
                     } else OutlinedTextField(value, { fields[i] = label to it }, label = { Text(label) }, singleLine = true,
                         keyboardOptions = if (label.contains("weight")) KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions.Default)
                 }
-                Muted("Photos of kit come in a later version.")
+                Label(when (item) { is Ammo -> "Photo (the box label is handy for the lot number)"; else -> "Photo" })
+                photo?.let { PhotoThumb(app.store.file(it), Modifier.fillMaxWidth().heightIn(max = 180.dp)) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(source.takePhoto) { Text("Take photo", fontSize = 13.sp) }
+                    OutlinedButton(source.pickPhoto) { Text("From gallery", fontSize = 13.sp) }
+                    if (photo != null) TextButton({ if (photo != item.kitPhoto) app.store.deleteKitPhoto(photo); photo = null }) { Text("Remove", fontSize = 13.sp) }
+                }
+                photoProblem?.let { Muted(it) }
             }
         },
         confirmButton = {
             TextButton({
                 onSave(when (item) {
-                    is Gun -> item.copy(name = v(0), calibre = v(1), sight = v(2), clubNumber = v(3))
-                    is Ammo -> item.copy(name = v(0), brand = v(1), calibre = v(2), bulletWeightGr = v(3), bulletType = v(4), lot = v(5))
-                    is TargetItem -> item.copy(name = v(0), type = v(1))
+                    is Gun -> item.copy(name = v(0), calibre = v(1), sight = v(2), clubNumber = v(3), photo = photo)
+                    is Ammo -> item.copy(name = v(0), brand = v(1), calibre = v(2), bulletWeightGr = v(3), bulletType = v(4), lot = v(5), photo = photo)
+                    is TargetItem -> item.copy(name = v(0), type = v(1), photo = photo)
                     else -> item
                 })
             }, enabled = fields.firstOrNull()?.second?.isNotBlank() == true) { Text("Save") }
         },
-        dismissButton = { Row { TextButton({ onDelete(item) }) { Text("Delete") }; TextButton(onClose) { Text("Cancel") } } },
+        dismissButton = { Row { TextButton({ if (photo != item.kitPhoto) app.store.deleteKitPhoto(photo); onDelete(item) }) { Text("Delete") }; TextButton(close) { Text("Cancel") } } },
     )
 }
 

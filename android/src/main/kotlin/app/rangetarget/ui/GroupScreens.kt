@@ -23,6 +23,7 @@ import app.rangetarget.data.LOOP_COLOURS
 import app.rangetarget.data.PACES
 import app.rangetarget.data.Marking
 import app.rangetarget.data.StoredRound
+import app.rangetarget.data.StoredSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -331,7 +332,25 @@ fun SummaryScreen(app: RangeApp, nav: NavHostController, sid: String) {
                 if (r.note.isNotBlank()) Text("“${r.note.trim()}”", fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
             }
         }
+        if (s.rounds.isNotEmpty()) NextFocus(app, s)
         if (!s.finished && !s.manual) OutlinedButton({ nav.navigate(resumeRoute(s)) }) { Text("Carry on with this session") }
+    }
+}
+
+/** The shooter's own plan for next time, saved as they type and shown on Home and the next plan. */
+@Composable
+private fun NextFocus(app: RangeApp, s: StoredSession) {
+    var text by remember(s.id) { mutableStateOf(s.nextFocus) }
+    LaunchedEffect(text) {
+        if (text == s.nextFocus) return@LaunchedEffect
+        kotlinx.coroutines.delay(700)
+        app.store.update(s.id) { it.copy(nextFocus = text) }
+    }
+    Panel {
+        Label("For next time")
+        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 2,
+            placeholder = { Text("Looking at these groups, what one thing will you work on next session?") })
+        Muted("Shown on the home screen and when you plan your next session.")
     }
 }
 

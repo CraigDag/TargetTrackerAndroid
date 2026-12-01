@@ -31,6 +31,8 @@ data class Gun(
     /** "Iron Sight", "Red Dot" or "Other". */
     val sight: String = "Iron Sight",
     val clubNumber: String = "",
+    /** Photo file, relative to the data folder (kit-photos/...); null when none. */
+    val photo: String? = null,
 )
 
 @Serializable
@@ -43,6 +45,8 @@ data class Ammo(
     /** "Full metal jacket", "Lead round nose", "Wadcutter" or "Other". */
     val bulletType: String = "",
     val lot: String = "",
+    /** Photo file, relative to the data folder (kit-photos/...); null when none. */
+    val photo: String? = null,
 )
 
 @Serializable
@@ -50,7 +54,15 @@ data class TargetItem(
     val id: String,
     val name: String,
     val type: String = "",
+    /** Photo file, relative to the data folder (kit-photos/...); null when none. */
+    val photo: String? = null,
 )
+
+/** The most recent session with a "for next time" note, if any. */
+fun List<StoredSession>.lastFocus(): StoredSession? = filter { it.nextFocus.isNotBlank() }.maxByOrNull { it.createdAt }
+
+/** The photo of any kit item, or null. */
+val Any.kitPhoto: String? get() = when (this) { is Gun -> photo; is Ammo -> photo; is TargetItem -> photo; else -> null }
 
 @Serializable
 data class Kit(
@@ -123,6 +135,8 @@ data class StoredSession(
     val rounds: List<StoredRound> = emptyList(),
     val finished: Boolean = false,
     val notes: String = "",
+    /** What the shooter wants to work on next time; shown on Home and the next plan. */
+    val nextFocus: String = "",
     /** Optional goal: every group's size (widest two shots) inside this many mm. */
     val goalMm: Double? = null,
     /** The sample session made from the app's built-in photos. */

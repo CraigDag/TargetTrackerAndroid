@@ -24,6 +24,7 @@ import app.rangetarget.data.DRILLS
 import app.rangetarget.data.HOLDS
 import app.rangetarget.data.Demo
 import app.rangetarget.data.StoredSession
+import app.rangetarget.data.lastFocus
 import rangetarget.core.flags.Flag
 import rangetarget.core.flags.FlagCode
 import java.io.File
@@ -56,6 +57,7 @@ fun PlanScreen(app: RangeApp, nav: NavHostController) {
             nav.navigate("baseline/$id") { popUpTo("home") }
         }
     }) {
+        sessions.lastFocus()?.let { FocusReminder(it, null) }
         Label("Drill")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             DRILLS.forEach { d -> FilterChip(d == drill, { drill = d; groups = d.groups.toString(); shots = d.shots?.toString() ?: "" }, { Text(d.name) }) }

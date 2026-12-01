@@ -55,6 +55,7 @@ object Export {
                     (if (m.shots >= 2) "size ${mm(m.extremeSpreadMm)}, " else "") + (m.offsetWords ?: "")
             }
         }
+        s.nextFocus.trim().takeIf { it.isNotEmpty() }?.let { lines += "For next time: " + (if (it.length > 80) it.take(78) + "\u2026" else it) }
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 42f; color = android.graphics.Color.WHITE }
         val lineH = 56f
         val header = (lines.size * lineH + 40).toInt()

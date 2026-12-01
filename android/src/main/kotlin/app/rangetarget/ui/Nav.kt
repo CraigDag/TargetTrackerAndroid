@@ -22,6 +22,7 @@ import androidx.navigation.navArgument
 import app.rangetarget.RangeApp
 import app.rangetarget.data.Demo
 import app.rangetarget.data.StoredSession
+import app.rangetarget.data.lastFocus
 import kotlinx.coroutines.launch
 
 /** Where to pick up an unfinished session. */
@@ -57,7 +58,7 @@ fun AppNav(app: RangeApp) {
         }
         composable("markup") { MarkupScreen(app, nav) }
         composable("compare") { CompareScreen(app, nav) }
-        composable("kit") { KitScreen(app, nav) }
+        composable("kit?tab={tab}", listOf(navArgument("tab") { defaultValue = "Guns" })) { KitScreen(app, nav, it.arguments?.getString("tab") ?: "Guns") }
         composable("settings") { SettingsScreen(app, nav) }
         composable("about") { AboutScreen(nav) }
         composable("guide") { GuideScreen(app, nav) }
@@ -144,6 +145,7 @@ fun HomeScreen(app: RangeApp, nav: NavHostController) {
             Text("${open.drill}, ${dateText(open.createdAt)}", fontWeight = FontWeight.SemiBold)
             Muted("${open.rounds.size} round${if (open.rounds.size == 1) "" else "s"} so far. Tap to carry on.")
         }
+        sessions.lastFocus()?.let { f -> FocusReminder(f) { nav.navigate("summary/${f.id}") } }
         val recent = sessions.filter { it.rounds.isNotEmpty() && it.id != open?.id }.take(3)
         if (recent.isNotEmpty()) {
             Label("Recent sessions")

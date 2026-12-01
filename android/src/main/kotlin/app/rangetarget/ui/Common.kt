@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -36,14 +37,18 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import app.rangetarget.data.StoredSession
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -157,3 +162,24 @@ object Units { @Volatile var moa = false }
 fun mrad(v: Double) = if (Units.moa) "%.1f MOA".format(v * 3.43775) else "%.1f mrad".format(v)
 fun metres(v: Double) = if (v % 1.0 == 0.0) "%.0f m".format(v) else "%.1f m".format(v)
 fun aimName(n: Int?) = when (n) { null -> "no aim point"; 0 -> "card centre"; else -> "aim point $n" }
+
+/** A photo from the phone's storage, shown small (decoded off the main thread at reduced size). */
+@Composable
+fun PhotoThumb(f: File, modifier: Modifier = Modifier) {
+    val img by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, f.path) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 })?.asImageBitmap() }.getOrNull()
+        }
+    }
+    img?.let { androidx.compose.foundation.Image(it, null, modifier.clip(RoundedCornerShape(8.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
+}
+
+/** "Last time you planned to work on …", from a session's "for next time" note. */
+@Composable
+fun FocusReminder(s: StoredSession, onClick: (() -> Unit)?) {
+    Panel(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier) {
+        Label("Last time you planned to work on")
+        Text(s.nextFocus.trim(), fontWeight = FontWeight.SemiBold)
+        Muted("From ${dateText(s.createdAt)}")
+    }
+}
