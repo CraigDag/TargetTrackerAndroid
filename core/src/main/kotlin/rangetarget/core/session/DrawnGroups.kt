@@ -19,6 +19,8 @@ data class DrawnLoop(
     /** Display colour the app drew it in. */
     val colourName: String = "",
     val colourRgb: String = "#ffffff",
+    /** The pace the shooter declares for this group ("slow", "medium", "fast", "rapid"); never measured. */
+    val pace: String? = null,
 )
 
 /** An aim point as the app keeps it: read from the blank-card photo, or tapped by the shooter. */

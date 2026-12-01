@@ -22,6 +22,7 @@ import androidx.navigation.navArgument
 import app.rangetarget.RangeApp
 import app.rangetarget.data.Demo
 import app.rangetarget.data.StoredSession
+import app.rangetarget.data.lastFocus
 import kotlinx.coroutines.launch
 
 /** Where to pick up an unfinished session. */
@@ -56,7 +57,9 @@ fun AppNav(app: RangeApp) {
             PatternsScreen(app, nav, it.arguments?.getString("sid"))
         }
         composable("markup") { MarkupScreen(app, nav) }
-        composable("kit") { KitScreen(app, nav) }
+        composable("compare") { CompareScreen(app, nav) }
+        composable("diary") { DiaryScreen(app, nav) }
+        composable("kit?tab={tab}", listOf(navArgument("tab") { defaultValue = "Guns" })) { KitScreen(app, nav, it.arguments?.getString("tab") ?: "Guns") }
         composable("settings") { SettingsScreen(app, nav) }
         composable("about") { AboutScreen(nav) }
         composable("guide") { GuideScreen(app, nav) }
@@ -74,6 +77,19 @@ fun HomeScreen(app: RangeApp, nav: NavHostController) {
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
+    var restoreNote by remember { mutableStateOf<String?>(null) }
+    val pickBackup = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) app.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            restoreNote = runCatching {
+                val r = ctx.contentResolver.openInputStream(uri)!!.use { app.store.restore(it) }
+                "Added ${r.sessionsAdded} session${if (r.sessionsAdded == 1) "" else "s"}" +
+                    (if (r.kitAdded > 0) " and ${r.kitAdded} kit item${if (r.kitAdded == 1) "" else "s"}" else "") + "." +
+                    (if (r.sessionsAlreadyHere > 0) " ${r.sessionsAlreadyHere} ${if (r.sessionsAlreadyHere == 1) "was" else "were"} already on this phone and left as they are." else "")
+            }.getOrElse { "That file couldn't be read as a Range Target backup." }
+        }
+    }
+    restoreNote?.let { n -> AlertDialog({ restoreNote = null }, confirmButton = { TextButton({ restoreNote = null }) { Text("OK") } },
+        title = { Text("Restore from backup") }, text = { Text(n) }) }
     var askName by remember { mutableStateOf(settings.name.isBlank()) }
 
     if (askName) NameDialog(settings.name, onDone = { app.store.saveSettings(settings.copy(name = it)); askName = false })
@@ -92,6 +108,7 @@ fun HomeScreen(app: RangeApp, nav: NavHostController) {
                         if (f != null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { Export.share(ctx, listOf(f), "application/zip") }
                     }
                 })
+                DropdownMenuItem({ Text("Restore from backup") }, { menu = false; pickBackup.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) })
                 DropdownMenuItem({ Text("How it works") }, { menu = false; nav.navigate("guide") })
                 DropdownMenuItem({ Text("About") }, { menu = false; nav.navigate("about") })
             }
@@ -128,6 +145,12 @@ fun HomeScreen(app: RangeApp, nav: NavHostController) {
             Label("Unfinished session")
             Text("${open.drill}, ${dateText(open.createdAt)}", fontWeight = FontWeight.SemiBold)
             Muted("${open.rounds.size} round${if (open.rounds.size == 1) "" else "s"} so far. Tap to carry on.")
+        }
+        sessions.lastFocus()?.let { f -> FocusReminder(f) { nav.navigate("summary/${f.id}") } }
+        val recent = sessions.filter { it.rounds.isNotEmpty() && it.id != open?.id }.take(3)
+        if (recent.isNotEmpty()) {
+            Label("Recent sessions")
+            recent.forEach { r -> SessionRow(app, r) { nav.navigate("summary/${r.id}") } }
         }
         if (sessions.none { it.demo }) TextButton({ val d = Demo.create(app.store); nav.navigate("baseline/${d.id}") }) { Text("Try a sample session (no range needed)") }
         if (sessions.size < 3) TextButton({ nav.navigate("guide") }) { Text("New here? How it works") }

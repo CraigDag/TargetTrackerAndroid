@@ -42,11 +42,20 @@ object Export {
         val lines = ArrayList<String>()
         lines += "${s.drill} · ${dateText(s.createdAt)} · ${metres(s.distanceM)}" + (store.gun(s.gunId)?.let { " · ${it.name}" } ?: "")
         s.averageSize()?.let { lines += "Average group size ${mm(it.first)} (${mrad(it.second)})" }
-        for (r in s.rounds.sortedBy { it.number }) for (g in s.groups(r).groups) {
-            val m = g.metrics ?: continue
-            lines += "Round ${r.number} group ${g.loopId} (${aimName(g.aimPointNumber)}): ${g.detectedShots} shots, " +
-                (if (m.shots >= 2) "size ${mm(m.extremeSpreadMm)}, " else "") + (m.offsetWords ?: "")
+        s.goalMm?.let { gl ->
+            val sizes = s.rounds.flatMap { r -> s.groups(r).groups.mapNotNull { it.metrics?.takeIf { m -> m.shots >= 2 }?.extremeSpreadMm } }
+            if (sizes.isNotEmpty()) lines += "Goal every group inside ${mm(gl)}: ${sizes.count { it <= gl }} of ${sizes.size} made it"
         }
+        for (r in s.rounds.sortedBy { it.number }) {
+            val extra = listOfNotNull(r.hold?.lowercase(), r.note.trim().takeIf { it.isNotEmpty() }?.let { "\u201c" + (if (it.length > 70) it.take(68) + "\u2026" else it) + "\u201d" })
+            if (extra.isNotEmpty()) lines += "Round ${r.number}: " + extra.joinToString(" · ")
+            s.groups(r).groups.forEachIndexed { i, g ->
+                val m = g.metrics ?: return@forEachIndexed
+                lines += "Round ${r.number} group ${g.loopId} (${aimName(g.aimPointNumber)}" + (r.marking.loops.getOrNull(i)?.pace?.let { ", $it" } ?: "") + "): ${g.detectedShots} shots, " +
+                    (if (m.shots >= 2) "size ${mm(m.extremeSpreadMm)}, " else "") + (m.offsetWords ?: "")
+            }
+        }
+        s.nextFocus.trim().takeIf { it.isNotEmpty() }?.let { lines += "For next time: " + (if (it.length > 80) it.take(78) + "\u2026" else it) }
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 42f; color = android.graphics.Color.WHITE }
         val lineH = 56f
         val header = (lines.size * lineH + 40).toInt()
@@ -81,10 +90,11 @@ object Export {
 
     /** One row per shot, with its group's numbers repeated on each row. */
     fun csv(store: Store, sessions: List<StoredSession>): String = buildString {
-        appendLine("session,date,drill,added_by_hand,round,distance_m,gun,ammo,group,aim_point,group_shots,extreme_spread_mm,extreme_spread_mrad,mean_radius_mm,offset_x_mm,offset_y_mm,shot,x_mm,y_mm,score,round_note")
+        appendLine("session,date,drill,added_by_hand,round,distance_m,gun,ammo,group,aim_point,group_shots,extreme_spread_mm,extreme_spread_mrad,mean_radius_mm,offset_x_mm,offset_y_mm,shot,x_mm,y_mm,score,pace,hold,round_note")
         for (s in sessions) for (r in s.rounds.sortedBy { it.number }) {
             val out = s.groups(r)
             val byId = out.groups.associateBy { it.id }
+            val paceOf = out.groups.mapIndexed { i, g -> g.id to r.marking.loops.getOrNull(i)?.pace }.toMap()
             for (sh in out.shots) {
                 val g = sh.groupId?.let { byId[it] }; val m = g?.metrics
                 val cells = listOf(s.id, java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(r.takenAt)), s.drill, s.manual.toString(),
@@ -94,7 +104,7 @@ object Export {
                     m?.let { "%.1f".format(java.util.Locale.US, it.meanRadiusMm) } ?: "",
                     m?.offsetFromAimMm?.let { "%.1f".format(java.util.Locale.US, it.x) } ?: "", m?.offsetFromAimMm?.let { "%.1f".format(java.util.Locale.US, it.y) } ?: "",
                     sh.id, "%.1f".format(java.util.Locale.US, sh.centreMm.x), "%.1f".format(java.util.Locale.US, sh.centreMm.y), sh.score.toString(),
-                    r.note.trim())
+                    g?.id?.let { paceOf[it] } ?: "", r.hold ?: "", r.note.trim())
                 appendLine(cells.joinToString(",") { v -> if (v.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + v.replace("\"", "\"\"") + "\"" else v })
             }
         }
@@ -109,7 +119,7 @@ object Export {
         ZipOutputStream(f.outputStream().buffered()).use { zip ->
             zip.putNextEntry(ZipEntry("all-shots.csv")); zip.write(csv(store, store.sessions.value).toByteArray()); zip.closeEntry()
             val root = store.dataRoot
-            root.walkTopDown().onEnter { it.name != "state" }.filter { it.isFile && !it.name.endsWith(".tmp") }.forEach { file ->
+            root.walkTopDown().onEnter { it.name != "state" && it.name != "restore-tmp" }.filter { it.isFile && !it.name.endsWith(".tmp") }.forEach { file ->
                 zip.putNextEntry(ZipEntry(file.relativeTo(root).path))
                 file.inputStream().use { it.copyTo(zip) }
                 zip.closeEntry()

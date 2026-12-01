@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import app.rangetarget.ui.AppNav
 import app.rangetarget.ui.RangeTheme
+import app.rangetarget.ui.Units
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -21,6 +22,7 @@ class MainActivity : ComponentActivity() {
         handle(intent)
         setContent {
             val settings by app.store.settings.collectAsState()
+            Units.moa = settings.angleUnit == "moa"
             val dark = when (settings.theme) { "light" -> false; "system" -> isSystemInDarkTheme(); else -> true }
             LaunchedEffect(dark) {
                 val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)

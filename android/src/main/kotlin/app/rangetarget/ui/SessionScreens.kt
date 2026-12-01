@@ -21,8 +21,10 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import app.rangetarget.RangeApp
 import app.rangetarget.data.DRILLS
+import app.rangetarget.data.HOLDS
 import app.rangetarget.data.Demo
 import app.rangetarget.data.StoredSession
+import app.rangetarget.data.lastFocus
 import rangetarget.core.flags.Flag
 import rangetarget.core.flags.FlagCode
 import java.io.File
@@ -39,6 +41,8 @@ fun PlanScreen(app: RangeApp, nav: NavHostController) {
     var distance by remember { mutableStateOf(settings.defaultDistanceM) }
     var gunId by remember { mutableStateOf(kit.guns.firstOrNull()?.id) }
     var ammoId by remember { mutableStateOf(kit.ammo.firstOrNull()?.id) }
+    var goal by remember { mutableStateOf("") }
+    val sessions by app.store.sessions.collectAsState()
 
     Screen("Quick plan", onBack = { nav.popBackStack() }, bottom = {
         MainButton("Next: photo of the card") {
@@ -48,10 +52,12 @@ fun PlanScreen(app: RangeApp, nav: NavHostController) {
                 groupsPerRound = groups.toIntOrNull()?.coerceIn(1, 12) ?: drill.groups,
                 shotsPerGroup = shots.toIntOrNull()?.coerceIn(1, 60),
                 distanceM = distance, gunId = gunId, ammoId = ammoId,
+                goalMm = goal.toDoubleOrNull()?.takeIf { it in 5.0..500.0 },
             ))
             nav.navigate("baseline/$id") { popUpTo("home") }
         }
     }) {
+        sessions.lastFocus()?.let { FocusReminder(it, null) }
         Label("Drill")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             DRILLS.forEach { d -> FilterChip(d == drill, { drill = d; groups = d.groups.toString(); shots = d.shots?.toString() ?: "" }, { Text(d.name) }) }
@@ -66,6 +72,16 @@ fun PlanScreen(app: RangeApp, nav: NavHostController) {
         DistancePicker(distance) { distance = it }
         KitPicker("Gun", kit.guns.map { it.id to it.name }, gunId) { gunId = it }
         KitPicker("Ammo", kit.ammo.map { it.id to it.name }, ammoId) { ammoId = it }
+        Label("Goal (optional)")
+        OutlinedTextField(goal, { goal = it.filter { c -> c.isDigit() } }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("Every group inside (mm)") }, placeholder = { Text("no goal") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+        // A realistic goal starts from what the shooter does now at this distance.
+        val usual = remember(sessions, distance) {
+            sessions.flatMap { s -> s.rounds.filter { kotlin.math.abs(it.distanceM - distance) < 0.5 }.flatMap { r -> s.groups(r).groups.mapNotNull { it.metrics?.takeIf { m -> m.shots >= 3 }?.extremeSpreadMm } } }
+        }
+        Muted(if (usual.size >= 3) "Your groups at ${metres(distance)} are usually about ${mm(usual.sorted()[usual.size / 2])} (middle of ${usual.size}). A goal a little under that gives you something to work on."
+            else "A goal gives each group something to aim for. Results show which groups made it.")
         if (kit.guns.isEmpty() && kit.ammo.isEmpty()) Muted("Add guns and ammo under Menu → My kit to pick them here.")
     }
 }
@@ -223,6 +239,7 @@ fun RoundPhotoScreen(app: RangeApp, nav: NavHostController, sid: String, n: Int)
     var distance by remember { mutableStateOf(if (s.demo && n == 2) 25.0 else prev?.distanceM ?: s.distanceM) }
     var gunId by remember { mutableStateOf(prev?.gunId ?: s.gunId) }
     var ammoId by remember { mutableStateOf(prev?.ammoId ?: s.ammoId) }
+    var hold by remember { mutableStateOf(prev?.hold) }
     val aims = s.aims.count { it.number > 0 }
     Screen("Round $n", onBack = { nav.popBackStack() }, bottom = if (n > 1) ({
         SecondButton("Finish session") { app.store.update(sid) { it.copy(finished = true) }; nav.navigate("summary/$sid") { popUpTo("home") } }
@@ -235,10 +252,11 @@ fun RoundPhotoScreen(app: RangeApp, nav: NavHostController, sid: String, n: Int)
         DistancePicker(distance) { distance = it }
         KitPicker("Gun", kit.guns.map { it.id to it.name }, gunId) { gunId = it }
         KitPicker("Ammo", kit.ammo.map { it.id to it.name }, ammoId) { ammoId = it }
+        KitPicker("Hold", HOLDS.map { it to it }, hold) { hold = it }
         val name = "r%02d.jpg".format(n)
         PhotoStep(app, "r/$sid/$n",
             save = { f -> f.copyTo(File(app.store.sessionDir(sid), name), overwrite = true) },
-            analyse = { app.engine.round(sid, n, name, distance, gunId, ammoId) },
+            analyse = { app.engine.round(sid, n, name, distance, gunId, ammoId, hold) },
             onDone = { nav.navigate("circle/$sid/$n") },
             sampleAsset = if (s.demo && n <= Demo.ROUNDS) Demo.assetFor(n) else null,
         )

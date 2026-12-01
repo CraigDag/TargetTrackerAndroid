@@ -98,7 +98,7 @@ class Engine(private val store: Store, private val scope: CoroutineScope) {
     }
 
     /** Reads round [n]'s photo (already saved in the session folder) against the previous one. */
-    suspend fun round(sessionId: String, n: Int, photoName: String, distanceM: Double, gunId: String?, ammoId: String?) = lock.withLock {
+    suspend fun round(sessionId: String, n: Int, photoName: String, distanceM: Double, gunId: String?, ammoId: String?, hold: String? = null) = lock.withLock {
         val s = store.session(sessionId) ?: throw ShooterMessage("Session not found")
         val dir = store.sessionDir(sessionId)
         val a = ready(s, n - 1)
@@ -117,7 +117,7 @@ class Engine(private val store: Store, private val scope: CoroutineScope) {
         val shots = r.shots.map { it.copy(groupId = null, fromAimMm = null, flags = it.flags.filter { f -> f in KEEP_SHOT_FLAGS }) }
         val paint = r.groups.mapNotNull { g -> r.ink.firstOrNull { it.id == g.loopId }?.let { DrawnLoop(it.outlineMm, g.aimPointNumber, it.colourName, it.colourRgb) } }
         val many = rangetarget.core.session.PhotoCheck.tooManyHoles(shots.size, s.shotsPerGroup?.let { it * s.groupsPerRound })
-        val round = StoredRound(n, photoName, viewName, distanceM, gunId, ammoId, shots, flags = keep(r.flags) + listOfNotNull(many), paintLoops = paint, hints = r.hints, analysisMillis = ms)
+        val round = StoredRound(n, photoName, viewName, distanceM, gunId, ammoId, shots, flags = keep(r.flags) + listOfNotNull(many), paintLoops = paint, hints = r.hints, hold = hold, analysisMillis = ms)
         android.util.Log.i("RangeTarget", "round $n read in $ms ms: ${shots.size} new holes")
         store.update(sessionId) { it.copy(rounds = it.rounds.filter { x -> x.number < n } + round) }
     }
@@ -196,6 +196,7 @@ class Engine(private val store: Store, private val scope: CoroutineScope) {
             FlagCode.BLACK_DISC_DOUBTFUL, FlagCode.RING_FIT_POOR, FlagCode.PAPER_EDGE_MISSING,
             FlagCode.UNRESOLVABLE_CLUSTER, FlagCode.ALIGNMENT_POOR, FlagCode.CARD_NOT_FOUND,
             FlagCode.PHOTO_BLURRY, FlagCode.PHOTO_TOO_FAR, FlagCode.PHOTO_TILTED, FlagCode.PHOTO_UNEVEN_LIGHT, FlagCode.PHOTO_GLARE, FlagCode.PHOTO_TOO_MANY_HOLES,
+            FlagCode.TURNED_UPRIGHT,
         )
         private val KEEP_SHOT_FLAGS = setOf(FlagCode.OVERLAPPING_HOLES, FlagCode.HOLE_ON_PAPER_EDGE, FlagCode.HOLE_UNCERTAIN, FlagCode.HOLE_GREW)
 

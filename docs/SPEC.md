@@ -1,4 +1,4 @@
-# Range Target Analysis App — Spec v0.4.0
+# Range Target Analysis App — Spec v0.5.0
 
 Updated 2026-11-24
 
@@ -112,7 +112,7 @@ One loose loop per group, one colour per group, each colour used once per mark r
 ## Image processing
 
 1. **Find the card.** The black aiming disc (200 mm, high contrast) gives a first centre and scale estimate. Ring lines, the paper edges, the target code and any corner markers refine it.
-2. **Flatten.** Warp to a top-down view in mm using the known ring geometry. Correct for camera angle and card curl.
+2. **Flatten.** Warp to a top-down view in mm using the known ring geometry. Correct for camera angle and card curl. The rings look the same at any quarter turn, so the card's way up comes from the printed ring numbers on the four axes: the quarter turn that makes them read as the right numbers is applied to the photo (flag `TURNED_UPRIGHT`). This covers photos taken with the phone on its side and photos without an orientation tag.
 3. **Align to the previous photo.** Fine registration on rings and print, to a fraction of a millimetre.
 4. **Diff.** Separate what changed into:
     - **new holes:** paper newly missing, showing whatever is behind it at that spot: purple board, white foam (lighter than the paper) or dirt (darker). Look for change in either direction, not just darker.
@@ -226,13 +226,31 @@ Agreed with the owner on 2026-11-21 from a clickable mock-up and the owner's own
 
 **Hidden shots.** When a circled group has fewer holes than the shots planned for it, the circle screen draws dashed yellow rings inside that loop where the missing shot is most likely to be: older holes (a shot can go straight through one and leave no new mark) and new holes big enough to be two touching shots. It says so in a sentence and leaves the call to the shooter; with **Add missed hole**, a tap on a ring puts the shot at that hole's middle. Nothing is added by itself. On 4 synthetic sessions every one of 14 missed shots was within 6 mm of a ring.
 
-**Round notes.** Each round's results screen has a free-text note ("What did you feel on the shots? What will you try next round?"), saved with the round and shown on the session summary.
+**Round notes.** Each round's results screen has a free-text note ("What did you feel on the shots? What will you try next round?"), saved with the round and shown on the session summary. The same screen shows the round's details (distance, gun, ammo, hold), which can be changed afterwards if a wrong one was picked; angles and comparisons follow, sizes in mm don't change.
+
+**Labels.** Each group can carry a declared pace (slow, medium, fast, rapid; never measured) and each round how the gun was held (two hands, one hand, weak hand). The **Pace** drill (4 groups of 5) labels the groups slow → rapid in drawing order; any label can be changed on the circle screen. Results show the round's group size by pace; View stats compares group size by pace and by hold across sessions. Labels are in the CSV export.
+
+**Personal bests and where groups land by gun** (View stats). The smallest group for each distance and shot count shot at least twice, with its date. For each gun with 3+ aimed groups, where its groups land on average from the aim point, with a question (sights or hold?) rather than a verdict. Once a gun has 3+ aimed groups in other sessions, each group's result with that gun also says where the gun usually lands and where this group is from that usual spot, to help tell a club gun's sights apart from the shooter's own aim.
+
+**Goal** (quick plan, optional): "every group inside N mm". The plan screen shows the shooter's usual group size at the chosen distance to help pick it. Each group's result says whether it made the goal (or by how much it missed); the session summary shows how many groups made it. Round rows on the summary also show the score of groups shot at the card centre (Precision series).
+
+**Through the session** (session summary): with 3+ rounds, if the last rounds' groups (as angles) are over 25% bigger or smaller than the first rounds', a plain note says so with a question. **Home** lists the three most recent sessions.
+
+**Compare sessions** (View stats → Compare): pick two sessions (for example before and after a change) and see their average group size (as at the default distance), where groups land, and the shape of the spread side by side, with a caution when either has fewer than 5 groups.
+
+**Units and decimal scores** (Settings). Angles in mrad (default) or MOA. Optional decimal scores (tenths, 10.0–10.9 in the 10 ring, from the hole's inner edge) shown next to whole-ring scores for groups at the card centre; a guide only.
+
+**Kit photos** (My kit): each gun, ammo and target can have a photo, taken with the camera or picked from the gallery, shown next to it in the list. Photos are stored turned upright and made smaller (long side about 1280 px) and travel with backups.
+
+**For next time** (session summary): one free-text line on what to work on next session. The latest one is shown on Home and at the top of the next quick plan, so the shooter starts the session with their own plan in mind.
+
+**Your notes** (View stats → Notes): every round note and "for next time" line, newest session first, each opening its session: the shooter's own training diary.
 
 **Markup:** pick a photo **by session**, or **from device** (a gallery photo, which adds a session by hand, labelled as such; a lone photo has nothing to diff against, so every hole is a candidate and the shooter circles only the groups to measure). Then redraw, remove or add loops and mark flyers, with the edit history above.
 
-**Export:** a session as a picture to share and as CSV; a full backup under Export everything.
+**Export:** a session as a picture to share and as CSV; a full backup under Export everything. **Restore from backup** (menu) adds the sessions and kit items in such a backup that aren't already on the phone (for a new phone, or after a reinstall); nothing already on the phone is changed. The share picture also lists the goal, holds, paces and round notes.
 
-**Deferred past v1:** reading painted loops from the photo (Phase 4 passed on synthetic sessions; the owner decided on 2026-11-21 to switch it on only after one real marked range session confirms the numbers), per-gun offsets, position and cadence labels, shot calling, target-code stickers and multiple cards per session, comparison views by label and the coach sheet, decimal scores, MOA, Nextcloud sync, measuring other target types, and the VR range idea.
+**Deferred past v1:** reading painted loops from the photo (Phase 4 passed on synthetic sessions; the owner decided on 2026-11-21 to switch it on only after one real marked range session confirms the numbers), shot calling, target-code stickers and multiple cards per session, comparison views by label and the coach sheet, Nextcloud sync, measuring other target types, and the VR range idea.
 
 **Carrying on.** After each photo the analysis saves what it needs to continue (the flattened photo, the holes so far and a small file) in the session folder, so if the phone closes the app between rounds the next round starts straight away instead of re-reading every earlier photo. Only the latest is kept; it is left out of backups.
 
@@ -295,3 +313,4 @@ Agreed with the owner on 2026-11-21 from a clickable mock-up and the owner's own
 - v0.3 (2026-11-21): dropped the Python prototype; analysis core written once in Kotlin + OpenCV as a shared JVM module, tested on a computer via a desktop CLI and reused unchanged in the Android app; Python kept only for test tooling (synthetic generator, validation reports). Validation targets moved here from `CLAUDE.md`. Build plan rewritten.
 - v0.2 (2026-11-21): numbered aim points (red printed stickers or hand-drawn circles) added; handwriting allowed only for confirmed aim-point numbers; red removed from the loop palette; sticker sizes set for 12 m; build order changed to synthetic-first.
 - v0.1 (2026-11-21): first draft.
+- v0.5.0 (2026-12-01): second open-brief round (owner's request), on a fresh branch. Pulled forward from "deferred past v1": pace and hold labels with a Pace drill and comparisons, where groups land by gun, decimal scores and MOA. New: personal bests, an optional group-size goal, the round score on the session summary, restore from backup, compare two sessions, photos taken with the phone on its side turned upright automatically (from the printed ring numbers; works on the real photo, which needed a manual turn before), kit photos (listed for v1 but missing until now), a "for next time" note shown on Home and the next plan, each group compared with where that gun usually lands, round details changeable after the photo, a notes page collecting every round note and "for next time" line, and fewer false holes where the paper edge moves between photos (blobs touching the edge of the compared area that are thin strips or run along it are not holes; hurried-photo false holes 334 → 211 over 4 sessions, no holes lost; `docs/v0.5/validation_summary.json`). Correction: since the ring-number anchors in v0.4.0, the realistic 95th-percentile position error is 2.0005 mm against the 2.0 mm target, strictly a miss by 0.0005 mm; v0.4.0 rounded it and called the target met. The other three targets are met with margin.

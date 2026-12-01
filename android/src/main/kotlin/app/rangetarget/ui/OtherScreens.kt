@@ -23,8 +23,14 @@ import app.rangetarget.RangeApp
 import app.rangetarget.data.Ammo
 import app.rangetarget.data.Demo
 import app.rangetarget.data.Gun
+import app.rangetarget.data.HOLDS
+import app.rangetarget.data.PACES
 import app.rangetarget.data.StoredSession
 import app.rangetarget.data.TargetItem
+import app.rangetarget.data.kitPhoto
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import rangetarget.core.RangeTarget
 import java.io.File
 
@@ -55,21 +61,46 @@ fun StatsScreen(app: RangeApp, nav: NavHostController) {
             if (sized.size < 2) Muted("Shoot two or more sessions to see a trend.")
             else {
                 SizeChart(sized.map { it.second.second }, Modifier.fillMaxWidth().height(140.dp))
-                Muted("In mrad, so 12 m and 25 m sessions compare. Smaller is tighter. A few sessions are mostly noise: look for a trend over many.")
+                Muted("As an angle, so 12 m and 25 m sessions compare. Smaller is tighter. A few sessions are mostly noise: look for a trend over many.")
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             MainButton("Patterns", enabled = sessions.any { it.rounds.isNotEmpty() }) { nav.navigate("patterns") }
+            SecondButton("Compare", enabled = sessions.count { it.rounds.isNotEmpty() } >= 2) { nav.navigate("compare") }
+            SecondButton("Notes") { nav.navigate("diary") }
         }
         Muted("Patterns lays all your groups on top of each other to show how your shots spread and where groups land.")
         val settings by app.store.settings.collectAsState()
         val kit by app.store.kit.collectAsState()
         val groups = remember(sessions) { sessions.flatMap { kitGroups(it) } }
+        PersonalBests(groups)
+        GunLanding(kit.guns.map { g -> g.name to groups.filter { it.gunId == g.id }.map { it.group } }, settings.defaultDistanceM)
         KitComparison("Group size by gun", kit.guns.map { g -> g.name to groups.filter { it.gunId == g.id }.map { it.group } }, settings.defaultDistanceM)
         KitComparison("Group size by ammo", kit.ammo.map { a -> a.name to groups.filter { it.ammoId == a.id }.map { it.group } }, settings.defaultDistanceM)
+        KitComparison("Group size by pace", PACES.map { p -> p.replaceFirstChar { it.uppercase() } to groups.filter { it.pace == p }.map { it.group } }, settings.defaultDistanceM, sorted = false)
+        KitComparison("Group size by hold", HOLDS.map { h -> h to groups.filter { it.hold == h }.map { it.group } }, settings.defaultDistanceM)
         Label("Sessions")
         if (sessions.isEmpty()) Muted("No sessions yet.")
         sessions.forEach { s -> SessionRow(app, s) { nav.navigate("summary/${s.id}") } }
+    }
+}
+
+/** Every round note and "for next time" line, newest session first: the shooter's own training diary. */
+@Composable
+fun DiaryScreen(app: RangeApp, nav: NavHostController) {
+    val sessions by app.store.sessions.collectAsState()
+    Screen("Your notes", onBack = { nav.popBackStack() }) {
+        val withNotes = sessions.filter { s -> s.nextFocus.isNotBlank() || s.rounds.any { it.note.isNotBlank() } }
+        Muted("What you wrote on round results and under \"For next time\", newest first. Reading them back is a good way to spot what keeps coming up.")
+        if (withNotes.isEmpty()) Muted("No notes yet.")
+        withNotes.forEach { s ->
+            Panel(Modifier.clickable { nav.navigate("summary/${s.id}") }) {
+                Text("${s.drill} · ${dateText(s.createdAt)}", fontWeight = FontWeight.SemiBold)
+                Muted(listOfNotNull(metres(s.distanceM), app.store.gun(s.gunId)?.name, s.averageSize()?.let { "average group ${mm(it.first)}" }).joinToString(" · "))
+                s.rounds.sortedBy { it.number }.filter { it.note.isNotBlank() }.forEach { r -> Text("Round ${r.number}: \u201c${r.note.trim()}\u201d") }
+                if (s.nextFocus.isNotBlank()) Text("For next time: ${s.nextFocus.trim()}", fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 
@@ -125,9 +156,9 @@ fun MarkupScreen(app: RangeApp, nav: NavHostController) {
 // ---------------------------------------------------------------- my kit
 
 @Composable
-fun KitScreen(app: RangeApp, nav: NavHostController) {
+fun KitScreen(app: RangeApp, nav: NavHostController, startTab: String = "Guns") {
     val kit by app.store.kit.collectAsState()
-    var tab by remember { mutableStateOf("Guns") }
+    var tab by remember { mutableStateOf(startTab) }
     var editing by remember { mutableStateOf<Any?>(null) }
     Screen("My kit", onBack = { nav.popBackStack() }, bottom = {
         MainButton("Add ${when (tab) { "Guns" -> "a gun"; "Ammo" -> "ammo"; else -> "a target" }}") {
@@ -140,21 +171,24 @@ fun KitScreen(app: RangeApp, nav: NavHostController) {
         }
         when (tab) {
             "Guns" -> { if (kit.guns.isEmpty()) Muted("No guns yet. The same model with a different sight is a separate entry.")
-                kit.guns.forEach { g -> KitRow(g.name, listOf(g.calibre, g.sight, g.clubNumber.takeIf { it.isNotBlank() }?.let { "club no. $it" } ?: "")) { editing = g } } }
+                kit.guns.forEach { g -> KitRow(app, g.photo, g.name, listOf(g.calibre, g.sight, g.clubNumber.takeIf { it.isNotBlank() }?.let { "club no. $it" } ?: "")) { editing = g } } }
             "Ammo" -> { if (kit.ammo.isEmpty()) Muted("No ammo yet.")
-                kit.ammo.forEach { a -> KitRow(a.name, listOf(a.brand, a.calibre, a.bulletWeightGr.takeIf { it.isNotBlank() }?.let { "$it gr" } ?: "", a.bulletType)) { editing = a } } }
+                kit.ammo.forEach { a -> KitRow(app, a.photo, a.name, listOf(a.brand, a.calibre, a.bulletWeightGr.takeIf { it.isNotBlank() }?.let { "$it gr" } ?: "", a.bulletType)) { editing = a } } }
             else -> { if (kit.targets.isEmpty()) Muted("No targets yet. This version measures only the ISSF 25 m precision card; other targets can be listed for later.")
-                kit.targets.forEach { t -> KitRow(t.name, listOf(t.type)) { editing = t } } }
+                kit.targets.forEach { t -> KitRow(app, t.photo, t.name, listOf(t.type)) { editing = t } } }
         }
     }
-    editing?.let { item -> KitDialog(item, onClose = { editing = null }, onSave = { saved ->
+    editing?.let { item -> KitDialog(app, item, onClose = { editing = null }, onSave = { saved ->
         val k = app.store.kit.value
+        val before = item.kitPhoto
         app.store.saveKit(when (saved) {
-            is Gun -> k.copy(guns = k.guns.filter { it.id != saved.id } + saved)
-            is Ammo -> k.copy(ammo = k.ammo.filter { it.id != saved.id } + saved)
-            is TargetItem -> k.copy(targets = k.targets.filter { it.id != saved.id } + saved)
+            is Gun -> k.copy(guns = k.guns.map { if (it.id == saved.id) saved else it }.let { l -> if (l.any { it.id == saved.id }) l else l + saved })
+            is Ammo -> k.copy(ammo = k.ammo.map { if (it.id == saved.id) saved else it }.let { l -> if (l.any { it.id == saved.id }) l else l + saved })
+            is TargetItem -> k.copy(targets = k.targets.map { if (it.id == saved.id) saved else it }.let { l -> if (l.any { it.id == saved.id }) l else l + saved })
             else -> k
-        }); editing = null
+        })
+        if (before != saved.kitPhoto) app.store.deleteKitPhoto(before)
+        editing = null
     }, onDelete = { del ->
         val k = app.store.kit.value
         app.store.saveKit(when (del) {
@@ -162,18 +196,39 @@ fun KitScreen(app: RangeApp, nav: NavHostController) {
             is Ammo -> k.copy(ammo = k.ammo.filter { it.id != del.id })
             is TargetItem -> k.copy(targets = k.targets.filter { it.id != del.id })
             else -> k
-        }); editing = null
+        })
+        app.store.deleteKitPhoto(del.kitPhoto)
+        editing = null
     }) }
 }
 
 @Composable
-private fun KitRow(name: String, details: List<String>, onClick: () -> Unit) = Panel(Modifier.clickable(onClick = onClick)) {
-    Text(name.ifBlank { "(no name)" }, fontWeight = FontWeight.SemiBold)
-    details.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { Muted(it.joinToString(" · ")) }
+private fun KitRow(app: RangeApp, photo: String?, name: String, details: List<String>, onClick: () -> Unit) = Panel(Modifier.clickable(onClick = onClick)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        photo?.let { PhotoThumb(app.store.file(it), Modifier.size(52.dp)) }
+        Column(Modifier.weight(1f)) {
+            Text(name.ifBlank { "(no name)" }, fontWeight = FontWeight.SemiBold)
+            details.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { Muted(it.joinToString(" · ")) }
+        }
+    }
 }
 
 @Composable
-private fun KitDialog(item: Any, onClose: () -> Unit, onSave: (Any) -> Unit, onDelete: (Any) -> Unit) {
+private fun KitDialog(app: RangeApp, item: Any, onClose: () -> Unit, onSave: (Any) -> Unit, onDelete: (Any) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var photo by remember(item) { mutableStateOf(item.kitPhoto) }
+    var photoProblem by remember(item) { mutableStateOf<String?>(null) }
+    val itemId = when (item) { is Gun -> item.id; is Ammo -> item.id; is TargetItem -> item.id; else -> "kit" }
+    val source = rememberPhotoSource(onPhoto = { f ->
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { app.store.saveKitPhoto(itemId, f) } }
+                .onSuccess { new -> if (photo != item.kitPhoto) app.store.deleteKitPhoto(photo); photo = new; photoProblem = null }
+                .onFailure { photoProblem = "Couldn't keep that photo" }
+            f.delete()
+        }
+    }, onError = { photoProblem = it })
+    // A photo taken here but not saved is thrown away.
+    val close = { if (photo != item.kitPhoto) app.store.deleteKitPhoto(photo); onClose() }
     // Field name to value, in order. Only the name is required.
     val fields = remember(item) {
         mutableStateListOf(*when (item) {
@@ -186,7 +241,7 @@ private fun KitDialog(item: Any, onClose: () -> Unit, onSave: (Any) -> Unit, onD
     }
     val choices = mapOf("Sight" to listOf("Iron Sight", "Red Dot", "Other"), "Bullet type" to listOf("Full metal jacket", "Lead round nose", "Wadcutter", "Other"))
     fun v(i: Int) = fields[i].second.trim()
-    AlertDialog(onClose,
+    AlertDialog(close,
         title = { Text(when (item) { is Gun -> "Gun"; is Ammo -> "Ammo"; else -> "Target" }) },
         text = {
             Column(Modifier.verticalScrollSafe(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -200,20 +255,27 @@ private fun KitDialog(item: Any, onClose: () -> Unit, onSave: (Any) -> Unit, onD
                     } else OutlinedTextField(value, { fields[i] = label to it }, label = { Text(label) }, singleLine = true,
                         keyboardOptions = if (label.contains("weight")) KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions.Default)
                 }
-                Muted("Photos of kit come in a later version.")
+                Label(when (item) { is Ammo -> "Photo (the box label is handy for the lot number)"; else -> "Photo" })
+                photo?.let { PhotoThumb(app.store.file(it), Modifier.fillMaxWidth().heightIn(max = 180.dp)) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(source.takePhoto) { Text("Take photo", fontSize = 13.sp) }
+                    OutlinedButton(source.pickPhoto) { Text("From gallery", fontSize = 13.sp) }
+                    if (photo != null) TextButton({ if (photo != item.kitPhoto) app.store.deleteKitPhoto(photo); photo = null }) { Text("Remove", fontSize = 13.sp) }
+                }
+                photoProblem?.let { Muted(it) }
             }
         },
         confirmButton = {
             TextButton({
                 onSave(when (item) {
-                    is Gun -> item.copy(name = v(0), calibre = v(1), sight = v(2), clubNumber = v(3))
-                    is Ammo -> item.copy(name = v(0), brand = v(1), calibre = v(2), bulletWeightGr = v(3), bulletType = v(4), lot = v(5))
-                    is TargetItem -> item.copy(name = v(0), type = v(1))
+                    is Gun -> item.copy(name = v(0), calibre = v(1), sight = v(2), clubNumber = v(3), photo = photo)
+                    is Ammo -> item.copy(name = v(0), brand = v(1), calibre = v(2), bulletWeightGr = v(3), bulletType = v(4), lot = v(5), photo = photo)
+                    is TargetItem -> item.copy(name = v(0), type = v(1), photo = photo)
                     else -> item
                 })
             }, enabled = fields.firstOrNull()?.second?.isNotBlank() == true) { Text("Save") }
         },
-        dismissButton = { Row { TextButton({ onDelete(item) }) { Text("Delete") }; TextButton(onClose) { Text("Cancel") } } },
+        dismissButton = { Row { TextButton({ if (photo != item.kitPhoto) app.store.deleteKitPhoto(photo); onDelete(item) }) { Text("Delete") }; TextButton(close) { Text("Cancel") } } },
     )
 }
 
@@ -235,7 +297,20 @@ fun SettingsScreen(app: RangeApp, nav: NavHostController) {
             }
         }
         DistancePicker(settings.defaultDistanceM) { app.store.saveSettings(app.store.settings.value.copy(defaultDistanceM = it)) }
-        Muted("Distances are used to turn group sizes into angles (mrad), so 12 m and 25 m results compare.")
+        Muted("Distances are used to turn group sizes into angles, so 12 m and 25 m results compare.")
+        Label("Angles in")
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("mrad" to "mrad", "moa" to "MOA").forEach { (k, t) ->
+                FilterChip(settings.angleUnit == k, { app.store.saveSettings(app.store.settings.value.copy(angleUnit = k)) }, { Text(t) })
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Decimal scores")
+                Muted("Also show scores in tenths (10.0 to 10.9 in the 10 ring), worked out from where each hole is.")
+            }
+            Switch(settings.decimalScores, { app.store.saveSettings(app.store.settings.value.copy(decimalScores = it)) })
+        }
     }
 }
 
