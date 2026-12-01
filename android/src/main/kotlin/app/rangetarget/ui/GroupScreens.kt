@@ -4,6 +4,7 @@ package app.rangetarget.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -19,6 +20,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import app.rangetarget.RangeApp
 import app.rangetarget.data.Edit
+import app.rangetarget.data.HOLDS
 import app.rangetarget.data.LOOP_COLOURS
 import app.rangetarget.data.PACES
 import app.rangetarget.data.Marking
@@ -276,6 +278,7 @@ fun ResultsScreen(app: RangeApp, nav: NavHostController, sid: String, n: Int, fr
         out.groups.forEachIndexed { i, g ->
             GroupResult(g, r.marking.loops.getOrNull(i)?.pace, if (decimals) out.shots.filter { it.groupId == g.id } else null, s.goalMm, usual)
         }
+        RoundDetails(app, s, r)
         RoundNote(app, sid, r)
         if (out.unassigned.isNotEmpty()) Muted("${out.unassigned.size} hole${if (out.unassigned.size == 1) "" else "s"} not in any group (not counted).")
         Muted("Photo read in %.1f s on this phone.".format(r.analysisMillis / 1000.0))
@@ -351,6 +354,44 @@ fun SummaryScreen(app: RangeApp, nav: NavHostController, sid: String) {
         if (s.rounds.isNotEmpty()) NextFocus(app, s)
         if (!s.finished && !s.manual) OutlinedButton({ nav.navigate(resumeRoute(s)) }) { Text("Carry on with this session") }
     }
+}
+
+/** Distance, gun, ammo and hold for a round, changeable afterwards (sizes as angles and comparisons follow). */
+@Composable
+private fun RoundDetails(app: RangeApp, s: StoredSession, r: StoredRound) {
+    val kit by app.store.kit.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Label("Round details")
+                Text(listOfNotNull(metres(r.distanceM), app.store.gun(r.gunId)?.name, app.store.ammo(r.ammoId)?.name, r.hold?.lowercase()).joinToString(" · "))
+            }
+            TextButton({ open = true }) { Text("Change") }
+        }
+    }
+    if (!open) return
+    var distance by remember(r.number) { mutableStateOf(r.distanceM) }
+    var gunId by remember(r.number) { mutableStateOf(r.gunId) }
+    var ammoId by remember(r.number) { mutableStateOf(r.ammoId) }
+    var hold by remember(r.number) { mutableStateOf(r.hold) }
+    AlertDialog({ open = false },
+        title = { Text("Round ${r.number} details") },
+        text = {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DistancePicker(distance) { distance = it }
+                KitPicker("Gun", kit.guns.map { it.id to it.name }, gunId) { gunId = it }
+                KitPicker("Ammo", kit.ammo.map { it.id to it.name }, ammoId) { ammoId = it }
+                KitPicker("Hold", HOLDS.map { it to it }, hold) { hold = it }
+                Muted("Group sizes in mm stay the same; angles, comparisons and personal bests use the new details.")
+            }
+        },
+        confirmButton = { TextButton({
+            app.store.update(s.id) { ss -> ss.copy(rounds = ss.rounds.map { x -> if (x.number != r.number) x else x.copy(distanceM = distance, gunId = gunId, ammoId = ammoId, hold = hold) }) }
+            open = false
+        }) { Text("Save") } },
+        dismissButton = { TextButton({ open = false }) { Text("Cancel") } },
+    )
 }
 
 /** The shooter's own plan for next time, saved as they type and shown on Home and the next plan. */
