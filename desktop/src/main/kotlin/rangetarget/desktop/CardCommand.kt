@@ -7,6 +7,8 @@ import rangetarget.core.card.CardReader
 import rangetarget.core.card.CardReading
 import rangetarget.core.debug.DebugSink
 import rangetarget.core.image.Rotation
+import rangetarget.core.card.CardFinder
+import rangetarget.core.card.CardOrientation
 import java.io.File
 
 /** Writes debug images as JPEGs into [dir]. */
@@ -22,9 +24,10 @@ class FileSink(private val dir: File, private val log: (String) -> Unit) : Debug
 
 internal fun card(args: List<String>, out: (String) -> Unit): Int {
     val opts = Options.parse(args, valued = setOf("--out", "--rotate"))
-    val rotation = opts.values["--rotate"]?.let {
+    val given = opts.values["--rotate"]?.let {
         Rotation.fromCli(it) ?: throw UsageException("--rotate must be left, right, 180 or none")
-    } ?: Rotation.NONE
+    }
+    val rotation = given ?: Rotation.NONE
     val photo = opts.positional.singleOrNull() ?: throw UsageException("card needs exactly one photo")
     val input = File(photo)
     if (!input.isFile) throw UsageException("No such file: $photo")
@@ -33,7 +36,16 @@ internal fun card(args: List<String>, out: (String) -> Unit): Int {
     OpenCvNatives.load()
     val raw = Imgcodecs.imread(input.path, Imgcodecs.IMREAD_COLOR)
     if (raw.empty()) { System.err.println("Error: OpenCV could not read $photo as an image"); return 1 }
-    val image = rotation.apply(raw); raw.release()
+    var image = rotation.apply(raw); raw.release()
+    // Without --rotate, work out which way up the card is from its printed ring numbers.
+    if (given == null) CardFinder.find(image)?.let { f ->
+        val t = CardOrientation.measure(f.edges.view).turns
+        f.edges.view.image.release(); f.edges.paperMask.release()
+        if (t != 0) {
+            out("  turned the photo upright ($t quarter turn${if (t == 1) "" else "s"} clockwise) from the card's printed numbers")
+            val u = CardOrientation.turned(image, t); image.release(); image = u
+        }
+    }
     val sink = FileSink(outDir, out)
     sink.save("01_input_upright", image.clone())
     val reading = CardReader.read(image, sink)

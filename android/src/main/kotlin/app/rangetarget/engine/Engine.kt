@@ -196,6 +196,7 @@ class Engine(private val store: Store, private val scope: CoroutineScope) {
             FlagCode.BLACK_DISC_DOUBTFUL, FlagCode.RING_FIT_POOR, FlagCode.PAPER_EDGE_MISSING,
             FlagCode.UNRESOLVABLE_CLUSTER, FlagCode.ALIGNMENT_POOR, FlagCode.CARD_NOT_FOUND,
             FlagCode.PHOTO_BLURRY, FlagCode.PHOTO_TOO_FAR, FlagCode.PHOTO_TILTED, FlagCode.PHOTO_UNEVEN_LIGHT, FlagCode.PHOTO_GLARE, FlagCode.PHOTO_TOO_MANY_HOLES,
+            FlagCode.TURNED_UPRIGHT,
         )
         private val KEEP_SHOT_FLAGS = setOf(FlagCode.OVERLAPPING_HOLES, FlagCode.HOLE_ON_PAPER_EDGE, FlagCode.HOLE_UNCERTAIN, FlagCode.HOLE_GREW)
 

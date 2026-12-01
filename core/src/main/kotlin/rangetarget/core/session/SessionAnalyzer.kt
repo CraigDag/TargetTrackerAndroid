@@ -7,6 +7,7 @@ import org.opencv.imgproc.Imgproc
 import rangetarget.core.RangeTarget
 import rangetarget.core.card.CardFinder
 import rangetarget.core.card.CardFit
+import rangetarget.core.card.CardOrientation
 import rangetarget.core.card.RingFitter
 import rangetarget.core.debug.DebugSink
 import rangetarget.core.flags.Flag
@@ -85,7 +86,12 @@ class SessionAnalyzer(
     val aimPoints: List<AimPointReading> get() = aims
 
     fun baseline(photo: Mat, name: String): BaselineReading {
-        val flags = ArrayList<Flag>()
+        val (up, turned) = upright(photo)
+        try { return baselineUpright(up, name, turned) } finally { dropFound(); if (up !== photo) up.release() }
+    }
+
+    private fun baselineUpright(photo: Mat, name: String, turned: Flag?): BaselineReading {
+        val flags = ArrayList<Flag>(listOfNotNull(turned))
         val fit = findCard(photo, "r00")
         if (fit == null) {
             flags += Flag(FlagCode.CARD_NOT_FOUND, "Couldn't find the card in the baseline photo; retake it")
@@ -129,10 +135,15 @@ class SessionAnalyzer(
     }
 
     fun round(photo: Mat, name: String, roundNumber: Int): RoundResult {
+        val (up, turned) = upright(photo)
+        try { return roundUpright(up, name, roundNumber, turned) } finally { dropFound(); if (up !== photo) up.release() }
+    }
+
+    private fun roundUpright(photo: Mat, name: String, roundNumber: Int, turned: Flag?): RoundResult {
         val tag = "r%02d".format(roundNumber)
         val rp = plan?.round(roundNumber)
         val distance = rp?.distanceM ?: RoundPlan.DEFAULT_DISTANCE_M
-        val flags = ArrayList<Flag>()
+        val flags = ArrayList<Flag>(listOfNotNull(turned))
         if (rp == null) flags += Flag(FlagCode.NO_PLAN, "No plan for this round: distance taken as %.0f m and shot counts not checked".format(distance))
         val z = zones; val pg = prevGray; val pl = prevLab; val ref = light; val old = oldHoles
         val fit = if (z != null) findCard(photo, tag) else null
@@ -219,8 +230,33 @@ class SessionAnalyzer(
         prevGray = null; oldHoles = null
     }
 
+    /** The card as found in the last photo [upright] looked at, so [findCard] needn't find it again. */
+    private var foundFor: Pair<Mat, CardFinder.Result>? = null
+
+    /**
+     * [photo] turned upright if the card's printed numbers say it was taken on its
+     * side or upside down (a new Mat then), with a flag saying so; else [photo].
+     */
+    private fun upright(photo: Mat): Pair<Mat, Flag?> {
+        val found = CardFinder.find(photo) ?: return photo to null
+        val turns = CardOrientation.measure(found.edges.view).turns
+        if (turns == 0) { foundFor = photo to found; return photo to null }
+        found.edges.view.image.release(); found.edges.paperMask.release()
+        val words = when (turns) { 1 -> "a quarter turn to the right"; 2 -> "upside down"; else -> "a quarter turn to the left" }
+        return CardOrientation.turned(photo, turns) to Flag(FlagCode.TURNED_UPRIGHT,
+            "The card was on its side or upside down in the photo; turned it $words from the card's printed numbers")
+    }
+
+    /** Frees a found card [findCard] didn't use (when the round stopped before looking for it). */
+    private fun dropFound() {
+        foundFor?.second?.edges?.let { it.view.image.release(); it.paperMask.release() }
+        foundFor = null
+    }
+
     private fun findCard(photo: Mat, tag: String): CardFit? {
-        val found = CardFinder.find(photo) ?: return null
+        val cached = foundFor?.takeIf { it.first === photo }?.second
+        foundFor = null
+        val found = cached ?: CardFinder.find(photo) ?: return null
         found.edges.view.image.release(); found.edges.paperMask.release()
         debug.save("${tag}_0_card", RingFitter.drawDebug(photo, found.rings))
         return found.fit
