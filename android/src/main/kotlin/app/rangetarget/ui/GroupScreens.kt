@@ -20,6 +20,7 @@ import androidx.navigation.NavHostController
 import app.rangetarget.RangeApp
 import app.rangetarget.data.Edit
 import app.rangetarget.data.LOOP_COLOURS
+import app.rangetarget.data.PACES
 import app.rangetarget.data.Marking
 import app.rangetarget.data.StoredRound
 import kotlinx.coroutines.Dispatchers
@@ -85,7 +86,9 @@ fun CircleScreen(app: RangeApp, nav: NavHostController, sid: String, n: Int, fro
                 else {
                     val (name, rgb) = nextColour()
                     val aim = DrawnGroups.proposeAim(pts, r.effectiveShots(marking), s.aims)
-                    marking = marking.copy(loops = marking.loops + DrawnLoop(pts, aim, name, rgb)); note = null
+                    // In the pace drill, groups are shot slow, medium, fast, rapid in turn.
+                    val pace = if (s.drill == "Pace") PACES[marking.loops.size % PACES.size] else null
+                    marking = marking.copy(loops = marking.loops + DrawnLoop(pts, aim, name, rgb, pace)); note = null
                 }
             } else null,
             hints = shownHints.map { it.centreMm },
@@ -122,7 +125,9 @@ fun CircleScreen(app: RangeApp, nav: NavHostController, sid: String, n: Int, fro
         }, fontWeight = FontWeight.SemiBold)
         if (out.unassigned.isNotEmpty() && marking.loops.isNotEmpty()) Muted("Holes outside every loop (red) aren't counted. Circle them, or leave them out if they're flyers you don't want measured.")
 
-        out.groups.forEachIndexed { i, g -> GroupEditRow(g, s.aims.map { it.number }, onAim = { a ->
+        out.groups.forEachIndexed { i, g -> GroupEditRow(g, s.aims.map { it.number }, marking.loops[i].pace, onPace = { p ->
+            marking = marking.copy(loops = marking.loops.mapIndexed { j, l -> if (j == i) l.copy(pace = p) else l })
+        }, onAim = { a ->
             marking = marking.copy(loops = marking.loops.mapIndexed { j, l -> if (j == i) l.copy(aimPointNumber = a) else l })
         }, onDelete = { marking = marking.copy(loops = marking.loops.filterIndexed { j, _ -> j != i }) }) }
         hintsFor.forEach { (i, g, inside) ->
@@ -158,8 +163,9 @@ private fun saved(r: StoredRound, m: Marking): StoredRound {
 }
 
 @Composable
-private fun GroupEditRow(g: GroupReading, aimNumbers: List<Int>, onAim: (Int?) -> Unit, onDelete: () -> Unit) {
+private fun GroupEditRow(g: GroupReading, aimNumbers: List<Int>, pace: String?, onPace: (String?) -> Unit, onAim: (Int?) -> Unit, onDelete: () -> Unit) {
     var open by remember { mutableStateOf(false) }
+    var paceOpen by remember { mutableStateOf(false) }
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ColourDot(hexColour(g.colourRgb))
@@ -176,18 +182,25 @@ private fun GroupEditRow(g: GroupReading, aimNumbers: List<Int>, onAim: (Int?) -
             }
             IconButton(onDelete) { Icon(Icons.Filled.Delete, "Remove loop") }
         }
+        Box {
+            TextButton({ paceOpen = true }) { Text((pace?.let { "Pace: $it" } ?: "Pace: not said") + " ▾") }
+            DropdownMenu(paceOpen, { paceOpen = false }) {
+                PACES.forEach { p -> DropdownMenuItem({ Text(p) }, { onPace(p); paceOpen = false }) }
+                DropdownMenuItem({ Text("Not said") }, { onPace(null); paceOpen = false })
+            }
+        }
     }
 }
 
 // ---------------------------------------------------------------- results
 
 @Composable
-fun GroupResult(g: GroupReading) {
+fun GroupResult(g: GroupReading, pace: String? = null, decimalOf: List<ShotReading>? = null) {
     val m = g.metrics
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ColourDot(hexColour(g.colourRgb))
-            Text("Group ${g.loopId} · ${aimName(g.aimPointNumber)}", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text("Group ${g.loopId} · ${aimName(g.aimPointNumber)}" + (pace?.let { " · $it" } ?: ""), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Muted("${g.detectedShots} shot${if (g.detectedShots == 1) "" else "s"}")
         }
         if (m == null || m.shots < 2) { Muted(if (m == null) "No holes in this loop." else "One hole: nothing to measure yet."); return@Panel }
@@ -197,7 +210,10 @@ fun GroupResult(g: GroupReading) {
         }
         Muted("Average distance from the group's middle: ${mm(m.meanRadiusMm)}. Wide ${mm(m.horizontalSpreadMm)}, tall ${mm(m.verticalSpreadMm)}.")
         m.offsetWords?.let { Text("Group middle: $it of the aim point", color = if (it == "on the aim point") Good else MaterialTheme.colorScheme.onSurface) }
-        if (g.aimPointNumber == 0) Text("Score ${m.totalScore} (whole rings, card score at ${metres(m.distanceM)})")
+        if (g.aimPointNumber == 0) {
+            val dec = decimalOf?.sumOf { CardGeometry.decimalScore(it.centreMm, it.diameterMm) }
+            Text("Score ${m.totalScore} (whole rings, card score at ${metres(m.distanceM)})" + (dec?.let { " · decimal %.1f".format(it) } ?: ""))
+        }
         g.flags.filter { it.code != FlagCode.LOOP_WITHOUT_AIM_POINT }.forEach { Text("• " + it.reason, fontSize = 13.sp, color = MaterialTheme.colorScheme.tertiary) }
     }
 }
@@ -225,7 +241,20 @@ fun ResultsScreen(app: RangeApp, nav: NavHostController, sid: String, n: Int, fr
             out.shots.map { ShotMark(it.centreMm, it.groupId?.let(colourOf::get)) },
             r.marking.loops.mapIndexed { i, l -> LoopMark(l.outlineMm, hexColour(l.colourRgb), "${i + 1}") })
         Panel { Label("Something to think about"); Text(Observations.round(out.groups), fontSize = 17.sp) }
-        out.groups.forEach { GroupResult(it) }
+        // Pace drill: the round's group sizes side by side, in pace order.
+        val byPace = out.groups.mapIndexedNotNull { i, g -> r.marking.loops.getOrNull(i)?.pace?.let { p -> g.metrics?.takeIf { it.shots >= 2 }?.let { p to it.extremeSpreadMm } } }
+        if (byPace.map { it.first }.distinct().size >= 2) Panel {
+            Label("Group size by pace")
+            PACES.filter { p -> byPace.any { it.first == p } }.forEach { p ->
+                val v = byPace.filter { it.first == p }.map { it.second }.average()
+                Row { Text(p.replaceFirstChar { it.uppercase() }, Modifier.weight(1f)); Text(mm(v), fontWeight = FontWeight.SemiBold) }
+            }
+            Muted("You set the pace; the app never times shots. What changes in your shooting as the pace goes up?")
+        }
+        val decimals = app.store.settings.collectAsState().value.decimalScores
+        out.groups.forEachIndexed { i, g ->
+            GroupResult(g, r.marking.loops.getOrNull(i)?.pace, if (decimals) out.shots.filter { it.groupId == g.id } else null)
+        }
         RoundNote(app, sid, r)
         if (out.unassigned.isNotEmpty()) Muted("${out.unassigned.size} hole${if (out.unassigned.size == 1) "" else "s"} not in any group (not counted).")
         Muted("Photo read in %.1f s on this phone.".format(r.analysisMillis / 1000.0))
@@ -273,7 +302,7 @@ fun SummaryScreen(app: RangeApp, nav: NavHostController, sid: String) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Round ${r.number}", fontWeight = FontWeight.SemiBold)
-                        Muted("${g.size} group${if (g.size == 1) "" else "s"} · ${metres(r.distanceM)}" +
+                        Muted("${g.size} group${if (g.size == 1) "" else "s"} · ${metres(r.distanceM)}" + (r.hold?.let { " · ${it.lowercase()}" } ?: "") +
                             (app.store.gun(r.gunId)?.let { " · ${it.name}" } ?: "") + (if (r.edits.isNotEmpty()) " · edited" else ""))
                     }
                     if (sizes.isNotEmpty()) Text(mm(sizes.map { it.extremeSpreadMm }.average()), fontWeight = FontWeight.SemiBold)

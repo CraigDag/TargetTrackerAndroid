@@ -24,17 +24,18 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /** One measured group with the kit it was shot with, for patterns and comparisons. */
-data class KitGroup(val group: PatternGroup, val gunId: String?, val ammoId: String?, val sessionId: String)
+data class KitGroup(val group: PatternGroup, val gunId: String?, val ammoId: String?, val sessionId: String, val pace: String? = null, val hold: String? = null, val takenAt: Long = 0)
 
 /** Every circled group in [s] with 2+ shots, with its shots, aim point and distance. */
 fun kitGroups(s: StoredSession): List<KitGroup> = s.rounds.flatMap { r ->
     val out = s.groups(r)
     val byId = out.shots.associateBy { it.id }
     val aimAt = s.aims.associate { it.number to it.centreMm }
-    out.groups.mapNotNull { g ->
+    out.groups.mapIndexedNotNull { i, g ->
         val shots = g.shotIds.mapNotNull { byId[it]?.centreMm }
         if (shots.size < 2) null
-        else KitGroup(PatternGroup(shots, g.aimPointNumber?.let { aimAt[it] }, r.distanceM), r.gunId ?: s.gunId, r.ammoId ?: s.ammoId, s.id)
+        else KitGroup(PatternGroup(shots, g.aimPointNumber?.let { aimAt[it] }, r.distanceM), r.gunId ?: s.gunId, r.ammoId ?: s.ammoId, s.id,
+            r.marking.loops.getOrNull(i)?.pace, r.hold, r.takenAt)
     }
 }
 
@@ -117,14 +118,14 @@ fun ShotPlot(points: List<PointMm>, average: PointMm?, modifier: Modifier) {
 
 /** Average group size per gun (or ammo), mm at the reference distance, for the stats screen. */
 @Composable
-fun KitComparison(title: String, rows: List<Pair<String, List<PatternGroup>>>, refM: Double) {
+fun KitComparison(title: String, rows: List<Pair<String, List<PatternGroup>>>, refM: Double, sorted: Boolean = true) {
     val shown = rows.filter { it.second.isNotEmpty() }
     if (shown.size < 2) return
     Panel {
         Label(title)
         val sizes = shown.map { (name, gs) -> Triple(name, gs.size, gs.map { g -> spreadMm(g) * refM / g.distanceM }.average()) }
         val best = sizes.maxOf { it.third }
-        sizes.sortedBy { it.third }.forEach { (name, n, size) ->
+        (if (sorted) sizes.sortedBy { it.third } else sizes).forEach { (name, n, size) ->
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(name, fontWeight = FontWeight.SemiBold)
@@ -142,4 +143,46 @@ private fun spreadMm(g: PatternGroup): Double {
     var es = 0.0
     for (i in g.shotsMm.indices) for (j in i + 1 until g.shotsMm.size) es = max(es, (g.shotsMm[i] - g.shotsMm[j]).radius)
     return es
+}
+
+/** Smallest group per distance and shot count (the counts shot most), for the stats screen. */
+@Composable
+fun PersonalBests(groups: List<KitGroup>) {
+    // Group by distance (rounded to the metre) and shot count; keep the common counts only.
+    val buckets = groups.filter { it.group.shotsMm.size >= 3 }
+        .groupBy { Math.round(it.group.distanceM).toInt() to it.group.shotsMm.size }
+        .filter { it.value.size >= 2 }
+    if (buckets.isEmpty()) return
+    Panel {
+        Label("Personal bests")
+        buckets.entries.sortedWith(compareBy({ it.key.first }, { -it.key.second })).take(4).forEach { (key, gs) ->
+            val best = gs.minBy { spreadMm(it.group) }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("${key.second}-shot group at ${key.first} m", fontWeight = FontWeight.SemiBold)
+                    Muted("${dateText(best.takenAt)} · best of ${gs.size}")
+                }
+                Text(mm(spreadMm(best.group)), fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Muted("Smallest group (widest two shots) for each distance and number of shots you've shot at least twice.")
+    }
+}
+
+/** Where each gun's groups land from the aim point on average, with a question; guns with 3+ aimed groups. */
+@Composable
+fun GunLanding(rows: List<Pair<String, List<PatternGroup>>>, refM: Double) {
+    val shown = rows.mapNotNull { (name, gs) ->
+        val p = Patterns(gs, refM)
+        p.averageOffset?.takeIf { p.middlesFromAim.size >= 3 }?.let { Triple(name, p.middlesFromAim.size, it) }
+    }
+    if (shown.isEmpty()) return
+    Panel {
+        Label("Where groups land, by gun")
+        shown.forEach { (name, n, off) ->
+            Text(name, fontWeight = FontWeight.SemiBold)
+            Muted("On average ${rangetarget.core.session.Metrics.words(off).let { if (it == "on the aim point") "on the aim point" else "$it of the aim point" }} (as at ${metres(refM)}), from $n groups.")
+        }
+        Muted("A steady offset with one gun can come from its sights or from how you hold it. Do other shooters see the same with that gun?")
+    }
 }

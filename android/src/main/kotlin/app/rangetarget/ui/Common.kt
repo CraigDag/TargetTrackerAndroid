@@ -150,6 +150,10 @@ private fun copyToCache(ctx: Context, uri: Uri): File {
 fun dateText(millis: Long): String = SimpleDateFormat("EEE d MMM yyyy", Locale.getDefault()).format(Date(millis))
 fun timeText(millis: Long): String = SimpleDateFormat("d MMM, HH:mm", Locale.getDefault()).format(Date(millis))
 fun mm(v: Double) = "%.0f mm".format(v)
-fun mrad(v: Double) = "%.1f mrad".format(v)
+/** Display choices that formatting reads; set from Settings when they change. */
+object Units { @Volatile var moa = false }
+
+/** An angle given in mrad, shown in the unit chosen in Settings. */
+fun mrad(v: Double) = if (Units.moa) "%.1f MOA".format(v * 3.43775) else "%.1f mrad".format(v)
 fun metres(v: Double) = if (v % 1.0 == 0.0) "%.0f m".format(v) else "%.1f m".format(v)
 fun aimName(n: Int?) = when (n) { null -> "no aim point"; 0 -> "card centre"; else -> "aim point $n" }

@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import app.rangetarget.RangeApp
 import app.rangetarget.data.DRILLS
+import app.rangetarget.data.HOLDS
 import app.rangetarget.data.Demo
 import app.rangetarget.data.StoredSession
 import rangetarget.core.flags.Flag
@@ -223,6 +224,7 @@ fun RoundPhotoScreen(app: RangeApp, nav: NavHostController, sid: String, n: Int)
     var distance by remember { mutableStateOf(if (s.demo && n == 2) 25.0 else prev?.distanceM ?: s.distanceM) }
     var gunId by remember { mutableStateOf(prev?.gunId ?: s.gunId) }
     var ammoId by remember { mutableStateOf(prev?.ammoId ?: s.ammoId) }
+    var hold by remember { mutableStateOf(prev?.hold) }
     val aims = s.aims.count { it.number > 0 }
     Screen("Round $n", onBack = { nav.popBackStack() }, bottom = if (n > 1) ({
         SecondButton("Finish session") { app.store.update(sid) { it.copy(finished = true) }; nav.navigate("summary/$sid") { popUpTo("home") } }
@@ -235,10 +237,11 @@ fun RoundPhotoScreen(app: RangeApp, nav: NavHostController, sid: String, n: Int)
         DistancePicker(distance) { distance = it }
         KitPicker("Gun", kit.guns.map { it.id to it.name }, gunId) { gunId = it }
         KitPicker("Ammo", kit.ammo.map { it.id to it.name }, ammoId) { ammoId = it }
+        KitPicker("Hold", HOLDS.map { it to it }, hold) { hold = it }
         val name = "r%02d.jpg".format(n)
         PhotoStep(app, "r/$sid/$n",
             save = { f -> f.copyTo(File(app.store.sessionDir(sid), name), overwrite = true) },
-            analyse = { app.engine.round(sid, n, name, distance, gunId, ammoId) },
+            analyse = { app.engine.round(sid, n, name, distance, gunId, ammoId, hold) },
             onDone = { nav.navigate("circle/$sid/$n") },
             sampleAsset = if (s.demo && n <= Demo.ROUNDS) Demo.assetFor(n) else null,
         )

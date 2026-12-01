@@ -2,6 +2,7 @@ package app.rangetarget
 
 import android.util.Log
 import app.rangetarget.data.Demo
+import app.rangetarget.data.PACES
 import java.io.File
 
 /**
@@ -29,7 +30,7 @@ object AutoDemo {
                 app.engine.round(ID, n, name, if (n == 2) 25.0 else 12.0, null, null)
                 app.store.update(ID) { s -> s.copy(rounds = s.rounds.map { r -> if (r.number != n) r else r.copy(marking = r.marking.copy(loops = r.paintLoops), original = r.marking.copy(loops = r.paintLoops)) }) }
             }
-            app.store.update(ID) { it.copy(rounds = it.rounds.map { r -> if (r.number == 1) r.copy(note = "Example note: felt the trigger pull wander on group 2.") else r }) }
+            app.store.update(ID) { it.copy(rounds = it.rounds.map { r -> if (r.number == 1) r.copy(note = "Example note: felt the trigger pull wander on group 2.", hold = "Two hands", marking = r.marking.copy(loops = r.marking.loops.mapIndexed { i, l -> l.copy(pace = PACES[i % 4]) })) else r }) }
             app.store.update(ID) { it.copy(finished = true) }
             val s = app.store.session(ID)!!
             Log.i("RangeTarget", "demo ready in ${System.currentTimeMillis() - t0} ms: " +

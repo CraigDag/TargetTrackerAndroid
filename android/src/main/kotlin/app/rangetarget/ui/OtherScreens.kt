@@ -23,6 +23,8 @@ import app.rangetarget.RangeApp
 import app.rangetarget.data.Ammo
 import app.rangetarget.data.Demo
 import app.rangetarget.data.Gun
+import app.rangetarget.data.HOLDS
+import app.rangetarget.data.PACES
 import app.rangetarget.data.StoredSession
 import app.rangetarget.data.TargetItem
 import rangetarget.core.RangeTarget
@@ -55,7 +57,7 @@ fun StatsScreen(app: RangeApp, nav: NavHostController) {
             if (sized.size < 2) Muted("Shoot two or more sessions to see a trend.")
             else {
                 SizeChart(sized.map { it.second.second }, Modifier.fillMaxWidth().height(140.dp))
-                Muted("In mrad, so 12 m and 25 m sessions compare. Smaller is tighter. A few sessions are mostly noise: look for a trend over many.")
+                Muted("As an angle, so 12 m and 25 m sessions compare. Smaller is tighter. A few sessions are mostly noise: look for a trend over many.")
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -65,8 +67,12 @@ fun StatsScreen(app: RangeApp, nav: NavHostController) {
         val settings by app.store.settings.collectAsState()
         val kit by app.store.kit.collectAsState()
         val groups = remember(sessions) { sessions.flatMap { kitGroups(it) } }
+        PersonalBests(groups)
+        GunLanding(kit.guns.map { g -> g.name to groups.filter { it.gunId == g.id }.map { it.group } }, settings.defaultDistanceM)
         KitComparison("Group size by gun", kit.guns.map { g -> g.name to groups.filter { it.gunId == g.id }.map { it.group } }, settings.defaultDistanceM)
         KitComparison("Group size by ammo", kit.ammo.map { a -> a.name to groups.filter { it.ammoId == a.id }.map { it.group } }, settings.defaultDistanceM)
+        KitComparison("Group size by pace", PACES.map { p -> p.replaceFirstChar { it.uppercase() } to groups.filter { it.pace == p }.map { it.group } }, settings.defaultDistanceM, sorted = false)
+        KitComparison("Group size by hold", HOLDS.map { h -> h to groups.filter { it.hold == h }.map { it.group } }, settings.defaultDistanceM)
         Label("Sessions")
         if (sessions.isEmpty()) Muted("No sessions yet.")
         sessions.forEach { s -> SessionRow(app, s) { nav.navigate("summary/${s.id}") } }
@@ -235,7 +241,20 @@ fun SettingsScreen(app: RangeApp, nav: NavHostController) {
             }
         }
         DistancePicker(settings.defaultDistanceM) { app.store.saveSettings(app.store.settings.value.copy(defaultDistanceM = it)) }
-        Muted("Distances are used to turn group sizes into angles (mrad), so 12 m and 25 m results compare.")
+        Muted("Distances are used to turn group sizes into angles, so 12 m and 25 m results compare.")
+        Label("Angles in")
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("mrad" to "mrad", "moa" to "MOA").forEach { (k, t) ->
+                FilterChip(settings.angleUnit == k, { app.store.saveSettings(app.store.settings.value.copy(angleUnit = k)) }, { Text(t) })
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Decimal scores")
+                Muted("Also show scores in tenths (10.0 to 10.9 in the 10 ring), worked out from where each hole is.")
+            }
+            Switch(settings.decimalScores, { app.store.saveSettings(app.store.settings.value.copy(decimalScores = it)) })
+        }
     }
 }
 

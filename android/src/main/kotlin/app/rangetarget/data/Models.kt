@@ -17,6 +17,10 @@ data class Settings(
     /** "dark" (default), "light" or "system". */
     val theme: String = "dark",
     val defaultDistanceM: Double = 12.0,
+    /** Angles shown in "mrad" (default) or "moa". */
+    val angleUnit: String = "mrad",
+    /** Show decimal scores (tenths) next to whole-ring scores. */
+    val decimalScores: Boolean = false,
 )
 
 @Serializable
@@ -89,6 +93,8 @@ data class StoredRound(
     /** Where a shot may be hidden (older holes, big holes), offered when a group is short of holes. */
     val hints: List<rangetarget.core.session.HoleHint> = emptyList(),
     val analysisMillis: Long = 0,
+    /** How the gun was held this round: one of [HOLDS], or null if not said. */
+    val hold: String? = null,
     /** The shooter's own note on this round: what they felt, what they'll try next. */
     val note: String = "",
     val takenAt: Long = System.currentTimeMillis(),
@@ -143,10 +149,17 @@ data class Drill(val name: String, val groups: Int, val shots: Int?, val about: 
 
 val DRILLS = listOf(
     Drill("Grouping", 4, 5, "4 groups of 5, one per aim point. Leads with group size."),
+    Drill("Pace", 4, 5, "4 groups of 5 at four paces: slow, medium, fast, rapid. You set the pace yourself; the app compares group size by pace."),
     Drill("Centre check", 2, 10, "2 groups of 10. Leads with how far the group centre is from the aim point."),
     Drill("Precision series", 1, 5, "1 group of 5 at the centre, repeated each round. Leads with score."),
     Drill("Free", 1, null, "Any number of groups and shots. No count check."),
 )
+
+/** Paces a shooter can declare for a group (speed is never measured). */
+val PACES = listOf("slow", "medium", "fast", "rapid")
+
+/** Ways of holding the gun a round can be labelled with. */
+val HOLDS = listOf("Two hands", "One hand", "Weak hand")
 
 /** Colours the app draws groups in, one per loop in a round. */
 val LOOP_COLOURS = listOf(
