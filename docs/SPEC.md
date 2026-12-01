@@ -238,7 +238,7 @@ Agreed with the owner on 2026-11-21 from a clickable mock-up and the owner's own
 
 **Markup:** pick a photo **by session**, or **from device** (a gallery photo, which adds a session by hand, labelled as such; a lone photo has nothing to diff against, so every hole is a candidate and the shooter circles only the groups to measure). Then redraw, remove or add loops and mark flyers, with the edit history above.
 
-**Export:** a session as a picture to share and as CSV; a full backup under Export everything.
+**Export:** a session as a picture to share and as CSV; a full backup under Export everything. **Restore from backup** (menu) adds the sessions and kit items in such a backup that aren't already on the phone (for a new phone, or after a reinstall); nothing already on the phone is changed. The share picture also lists the goal, holds, paces and round notes.
 
 **Deferred past v1:** reading painted loops from the photo (Phase 4 passed on synthetic sessions; the owner decided on 2026-11-21 to switch it on only after one real marked range session confirms the numbers), shot calling, target-code stickers and multiple cards per session, comparison views by label and the coach sheet, Nextcloud sync, measuring other target types, and the VR range idea.
 
@@ -303,4 +303,4 @@ Agreed with the owner on 2026-11-21 from a clickable mock-up and the owner's own
 - v0.3 (2026-11-21): dropped the Python prototype; analysis core written once in Kotlin + OpenCV as a shared JVM module, tested on a computer via a desktop CLI and reused unchanged in the Android app; Python kept only for test tooling (synthetic generator, validation reports). Validation targets moved here from `CLAUDE.md`. Build plan rewritten.
 - v0.2 (2026-11-21): numbered aim points (red printed stickers or hand-drawn circles) added; handwriting allowed only for confirmed aim-point numbers; red removed from the loop palette; sticker sizes set for 12 m; build order changed to synthetic-first.
 - v0.1 (2026-11-21): first draft.
-- v0.5.0 (2026-12-01): second open-brief round (owner's request), on a fresh branch. Pulled forward from "deferred past v1": pace and hold labels with a Pace drill and comparisons, where groups land by gun, decimal scores and MOA. New: personal bests, an optional group-size goal, and the round score on the session summary.
+- v0.5.0 (2026-12-01): second open-brief round (owner's request), on a fresh branch. Pulled forward from "deferred past v1": pace and hold labels with a Pace drill and comparisons, where groups land by gun, decimal scores and MOA. New: personal bests, an optional group-size goal, the round score on the session summary, and restore from backup.

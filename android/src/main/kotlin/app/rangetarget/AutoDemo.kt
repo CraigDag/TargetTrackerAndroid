@@ -3,6 +3,8 @@ package app.rangetarget
 import android.util.Log
 import app.rangetarget.data.Demo
 import app.rangetarget.data.PACES
+import app.rangetarget.data.Store
+import app.rangetarget.ui.Export
 import java.io.File
 
 /**
@@ -35,6 +37,17 @@ object AutoDemo {
             val s = app.store.session(ID)!!
             Log.i("RangeTarget", "demo ready in ${System.currentTimeMillis() - t0} ms: " +
                 s.rounds.joinToString { r -> "round ${r.number}: ${r.shots.size} holes, ${s.groups(r).groups.size} groups, ${r.analysisMillis} ms" })
+            // Backup round trip: export everything, restore into an empty folder, and check the sample session comes back whole.
+            runCatching {
+                val zip = Export.everything(app, app.store)
+                val check = File(app.cacheDir, "restore-check").apply { deleteRecursively() }
+                val other = Store(check)
+                val r = zip.inputStream().use { other.restore(it) }
+                val back = other.session(ID)
+                val ok = back != null && back.rounds.size == s.rounds.size && back.rounds.all { File(other.sessionDir(ID), it.view).exists() }
+                Log.i("RangeTarget", "backup restore check ${if (ok) "ok" else "FAILED"}: ${r.sessionsAdded} sessions added")
+                check.deleteRecursively(); zip.delete()
+            }.onFailure { Log.i("RangeTarget", "backup restore check FAILED: $it") }
         }
     }
 }

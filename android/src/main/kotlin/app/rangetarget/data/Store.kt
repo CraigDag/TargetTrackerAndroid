@@ -4,7 +4,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.InputStream
 import java.util.UUID
+import java.util.zip.ZipInputStream
+
+/** What a restore from a backup added. */
+data class RestoreResult(val sessionsAdded: Int, val sessionsAlreadyHere: Int, val kitAdded: Int)
 
 /**
  * Everything the app saves, as JSON files in the app's private folder:
@@ -50,6 +55,51 @@ class Store(private val root: File) {
     }
 
     fun newId(): String = UUID.randomUUID().toString().take(8)
+
+    /**
+     * Adds what an "Export everything" backup holds: sessions not already on this
+     * phone (with their photos) and kit items not already here. Nothing on the
+     * phone is changed or removed; settings stay as they are.
+     */
+    @Synchronized fun restore(input: InputStream): RestoreResult {
+        val tmp = File(root, "restore-tmp").apply { deleteRecursively(); mkdirs() }
+        try {
+            val base = tmp.canonicalPath + File.separator
+            ZipInputStream(input.buffered()).use { zip ->
+                while (true) {
+                    val e = zip.nextEntry ?: break
+                    if (e.isDirectory) continue
+                    // Never write outside the temporary folder, whatever the entry's name says.
+                    val f = File(tmp, e.name).canonicalFile
+                    if (!f.path.startsWith(base)) continue
+                    f.parentFile?.mkdirs()
+                    f.outputStream().use { zip.copyTo(it) }
+                }
+            }
+            val have = _sessions.value.map { it.id }.toSet()
+            var added = 0; var already = 0
+            File(tmp, "sessions").listFiles()?.filter { it.isDirectory }?.forEach { d ->
+                val s = runCatching { json.decodeFromString(StoredSession.serializer(), File(d, "session.json").readText()) }.getOrNull() ?: return@forEach
+                if (s.id != d.name) return@forEach
+                if (s.id in have) { already++; return@forEach }
+                d.copyRecursively(File(sessionsDir, s.id), overwrite = true)
+                added++
+            }
+            var kitAdded = 0
+            runCatching { json.decodeFromString(Kit.serializer(), File(tmp, "kit.json").readText()) }.getOrNull()?.let { inK ->
+                val k = _kit.value
+                val guns = inK.guns.filter { g -> k.guns.none { it.id == g.id } }
+                val ammo = inK.ammo.filter { a -> k.ammo.none { it.id == a.id } }
+                val targets = inK.targets.filter { t -> k.targets.none { it.id == t.id } }
+                kitAdded = guns.size + ammo.size + targets.size
+                if (kitAdded > 0) saveKit(k.copy(guns = k.guns + guns, ammo = k.ammo + ammo, targets = k.targets + targets))
+            }
+            _sessions.value = loadSessions()
+            return RestoreResult(added, already, kitAdded)
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
 
     fun gun(id: String?) = id?.let { g -> _kit.value.guns.firstOrNull { it.id == g } }
     fun ammo(id: String?) = id?.let { a -> _kit.value.ammo.firstOrNull { it.id == a } }
