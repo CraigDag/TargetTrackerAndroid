@@ -42,10 +42,18 @@ object Export {
         val lines = ArrayList<String>()
         lines += "${s.drill} · ${dateText(s.createdAt)} · ${metres(s.distanceM)}" + (store.gun(s.gunId)?.let { " · ${it.name}" } ?: "")
         s.averageSize()?.let { lines += "Average group size ${mm(it.first)} (${mrad(it.second)})" }
-        for (r in s.rounds.sortedBy { it.number }) for (g in s.groups(r).groups) {
-            val m = g.metrics ?: continue
-            lines += "Round ${r.number} group ${g.loopId} (${aimName(g.aimPointNumber)}): ${g.detectedShots} shots, " +
-                (if (m.shots >= 2) "size ${mm(m.extremeSpreadMm)}, " else "") + (m.offsetWords ?: "")
+        s.goalMm?.let { gl ->
+            val sizes = s.rounds.flatMap { r -> s.groups(r).groups.mapNotNull { it.metrics?.takeIf { m -> m.shots >= 2 }?.extremeSpreadMm } }
+            if (sizes.isNotEmpty()) lines += "Goal every group inside ${mm(gl)}: ${sizes.count { it <= gl }} of ${sizes.size} made it"
+        }
+        for (r in s.rounds.sortedBy { it.number }) {
+            val extra = listOfNotNull(r.hold?.lowercase(), r.note.trim().takeIf { it.isNotEmpty() }?.let { "\u201c" + (if (it.length > 70) it.take(68) + "\u2026" else it) + "\u201d" })
+            if (extra.isNotEmpty()) lines += "Round ${r.number}: " + extra.joinToString(" · ")
+            s.groups(r).groups.forEachIndexed { i, g ->
+                val m = g.metrics ?: return@forEachIndexed
+                lines += "Round ${r.number} group ${g.loopId} (${aimName(g.aimPointNumber)}" + (r.marking.loops.getOrNull(i)?.pace?.let { ", $it" } ?: "") + "): ${g.detectedShots} shots, " +
+                    (if (m.shots >= 2) "size ${mm(m.extremeSpreadMm)}, " else "") + (m.offsetWords ?: "")
+            }
         }
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 42f; color = android.graphics.Color.WHITE }
         val lineH = 56f

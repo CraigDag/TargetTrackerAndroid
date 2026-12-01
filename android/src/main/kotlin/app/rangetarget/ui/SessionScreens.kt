@@ -40,6 +40,8 @@ fun PlanScreen(app: RangeApp, nav: NavHostController) {
     var distance by remember { mutableStateOf(settings.defaultDistanceM) }
     var gunId by remember { mutableStateOf(kit.guns.firstOrNull()?.id) }
     var ammoId by remember { mutableStateOf(kit.ammo.firstOrNull()?.id) }
+    var goal by remember { mutableStateOf("") }
+    val sessions by app.store.sessions.collectAsState()
 
     Screen("Quick plan", onBack = { nav.popBackStack() }, bottom = {
         MainButton("Next: photo of the card") {
@@ -49,6 +51,7 @@ fun PlanScreen(app: RangeApp, nav: NavHostController) {
                 groupsPerRound = groups.toIntOrNull()?.coerceIn(1, 12) ?: drill.groups,
                 shotsPerGroup = shots.toIntOrNull()?.coerceIn(1, 60),
                 distanceM = distance, gunId = gunId, ammoId = ammoId,
+                goalMm = goal.toDoubleOrNull()?.takeIf { it in 5.0..500.0 },
             ))
             nav.navigate("baseline/$id") { popUpTo("home") }
         }
@@ -67,6 +70,16 @@ fun PlanScreen(app: RangeApp, nav: NavHostController) {
         DistancePicker(distance) { distance = it }
         KitPicker("Gun", kit.guns.map { it.id to it.name }, gunId) { gunId = it }
         KitPicker("Ammo", kit.ammo.map { it.id to it.name }, ammoId) { ammoId = it }
+        Label("Goal (optional)")
+        OutlinedTextField(goal, { goal = it.filter { c -> c.isDigit() } }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("Every group inside (mm)") }, placeholder = { Text("no goal") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+        // A realistic goal starts from what the shooter does now at this distance.
+        val usual = remember(sessions, distance) {
+            sessions.flatMap { s -> s.rounds.filter { kotlin.math.abs(it.distanceM - distance) < 0.5 }.flatMap { r -> s.groups(r).groups.mapNotNull { it.metrics?.takeIf { m -> m.shots >= 3 }?.extremeSpreadMm } } }
+        }
+        Muted(if (usual.size >= 3) "Your groups at ${metres(distance)} are usually about ${mm(usual.sorted()[usual.size / 2])} (middle of ${usual.size}). A goal a little under that gives you something to work on."
+            else "A goal gives each group something to aim for. Results show which groups made it.")
         if (kit.guns.isEmpty() && kit.ammo.isEmpty()) Muted("Add guns and ammo under Menu → My kit to pick them here.")
     }
 }

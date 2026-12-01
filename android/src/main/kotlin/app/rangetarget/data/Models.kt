@@ -123,6 +123,8 @@ data class StoredSession(
     val rounds: List<StoredRound> = emptyList(),
     val finished: Boolean = false,
     val notes: String = "",
+    /** Optional goal: every group's size (widest two shots) inside this many mm. */
+    val goalMm: Double? = null,
     /** The sample session made from the app's built-in photos. */
     val demo: Boolean = false,
 ) {

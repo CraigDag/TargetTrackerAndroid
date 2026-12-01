@@ -195,7 +195,7 @@ private fun GroupEditRow(g: GroupReading, aimNumbers: List<Int>, pace: String?, 
 // ---------------------------------------------------------------- results
 
 @Composable
-fun GroupResult(g: GroupReading, pace: String? = null, decimalOf: List<ShotReading>? = null) {
+fun GroupResult(g: GroupReading, pace: String? = null, decimalOf: List<ShotReading>? = null, goalMm: Double? = null) {
     val m = g.metrics
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -207,6 +207,10 @@ fun GroupResult(g: GroupReading, pace: String? = null, decimalOf: List<ShotReadi
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Big(mm(m.extremeSpreadMm))
             Muted("group size · ${mrad(m.extremeSpreadMrad)} at ${metres(m.distanceM)}")
+        }
+        goalMm?.let { gl ->
+            if (m.extremeSpreadMm <= gl) Text("Inside your ${mm(gl)} goal", color = Good, fontWeight = FontWeight.SemiBold)
+            else Text("${mm(m.extremeSpreadMm - gl)} over your ${mm(gl)} goal", color = MaterialTheme.colorScheme.tertiary)
         }
         Muted("Average distance from the group's middle: ${mm(m.meanRadiusMm)}. Wide ${mm(m.horizontalSpreadMm)}, tall ${mm(m.verticalSpreadMm)}.")
         m.offsetWords?.let { Text("Group middle: $it of the aim point", color = if (it == "on the aim point") Good else MaterialTheme.colorScheme.onSurface) }
@@ -253,7 +257,7 @@ fun ResultsScreen(app: RangeApp, nav: NavHostController, sid: String, n: Int, fr
         }
         val decimals = app.store.settings.collectAsState().value.decimalScores
         out.groups.forEachIndexed { i, g ->
-            GroupResult(g, r.marking.loops.getOrNull(i)?.pace, if (decimals) out.shots.filter { it.groupId == g.id } else null)
+            GroupResult(g, r.marking.loops.getOrNull(i)?.pace, if (decimals) out.shots.filter { it.groupId == g.id } else null, s.goalMm)
         }
         RoundNote(app, sid, r)
         if (out.unassigned.isNotEmpty()) Muted("${out.unassigned.size} hole${if (out.unassigned.size == 1) "" else "s"} not in any group (not counted).")
@@ -293,6 +297,14 @@ fun SummaryScreen(app: RangeApp, nav: NavHostController, sid: String) {
         s.averageSize()?.let { (a, b) ->
             Panel { Label("Average group size"); Big(mm(a)); Muted("${mrad(b)} · from ${s.rounds.sumOf { r -> s.groups(r).groups.count { (it.metrics?.shots ?: 0) >= 2 } }} groups") }
         }
+        s.goalMm?.let { gl ->
+            val sizes = s.rounds.flatMap { r -> s.groups(r).groups.mapNotNull { it.metrics?.takeIf { m -> m.shots >= 2 }?.extremeSpreadMm } }
+            if (sizes.isNotEmpty()) Panel {
+                Label("Goal: every group inside ${mm(gl)}")
+                Big("${sizes.count { it <= gl }} of ${sizes.size}")
+                Muted("groups made it. " + if (sizes.all { it <= gl }) "Time for a tighter goal?" else "Closest miss: ${mm(sizes.filter { it > gl }.min() - gl)} over.")
+            }
+        }
         if (s.rounds.isNotEmpty()) OutlinedButton({ nav.navigate("patterns?sid=$sid") }, Modifier.fillMaxWidth()) { Text("Patterns in this session") }
         if (s.rounds.isEmpty()) Muted("No rounds yet.")
         s.rounds.sortedBy { it.number }.forEach { r ->
@@ -305,7 +317,12 @@ fun SummaryScreen(app: RangeApp, nav: NavHostController, sid: String) {
                         Muted("${g.size} group${if (g.size == 1) "" else "s"} · ${metres(r.distanceM)}" + (r.hold?.let { " · ${it.lowercase()}" } ?: "") +
                             (app.store.gun(r.gunId)?.let { " · ${it.name}" } ?: "") + (if (r.edits.isNotEmpty()) " · edited" else ""))
                     }
-                    if (sizes.isNotEmpty()) Text(mm(sizes.map { it.extremeSpreadMm }.average()), fontWeight = FontWeight.SemiBold)
+                    Column(horizontalAlignment = Alignment.End) {
+                        if (sizes.isNotEmpty()) Text(mm(sizes.map { it.extremeSpreadMm }.average()), fontWeight = FontWeight.SemiBold)
+                        // Groups at the card centre are scored (Precision series): show the round's score.
+                        val scored = g.filter { it.aimPointNumber == 0 }.mapNotNull { it.metrics }
+                        if (scored.isNotEmpty()) Muted("score ${scored.sumOf { it.totalScore }}")
+                    }
                 }
                 if (r.note.isNotBlank()) Text("“${r.note.trim()}”", fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
             }

@@ -232,6 +232,8 @@ Agreed with the owner on 2026-11-21 from a clickable mock-up and the owner's own
 
 **Personal bests and where groups land by gun** (View stats). The smallest group for each distance and shot count shot at least twice, with its date. For each gun with 3+ aimed groups, where its groups land on average from the aim point, with a question (sights or hold?) rather than a verdict.
 
+**Goal** (quick plan, optional): "every group inside N mm". The plan screen shows the shooter's usual group size at the chosen distance to help pick it. Each group's result says whether it made the goal (or by how much it missed); the session summary shows how many groups made it. Round rows on the summary also show the score of groups shot at the card centre (Precision series).
+
 **Units and decimal scores** (Settings). Angles in mrad (default) or MOA. Optional decimal scores (tenths, 10.0–10.9 in the 10 ring, from the hole's inner edge) shown next to whole-ring scores for groups at the card centre; a guide only.
 
 **Markup:** pick a photo **by session**, or **from device** (a gallery photo, which adds a session by hand, labelled as such; a lone photo has nothing to diff against, so every hole is a candidate and the shooter circles only the groups to measure). Then redraw, remove or add loops and mark flyers, with the edit history above.
@@ -301,4 +303,4 @@ Agreed with the owner on 2026-11-21 from a clickable mock-up and the owner's own
 - v0.3 (2026-11-21): dropped the Python prototype; analysis core written once in Kotlin + OpenCV as a shared JVM module, tested on a computer via a desktop CLI and reused unchanged in the Android app; Python kept only for test tooling (synthetic generator, validation reports). Validation targets moved here from `CLAUDE.md`. Build plan rewritten.
 - v0.2 (2026-11-21): numbered aim points (red printed stickers or hand-drawn circles) added; handwriting allowed only for confirmed aim-point numbers; red removed from the loop palette; sticker sizes set for 12 m; build order changed to synthetic-first.
 - v0.1 (2026-11-21): first draft.
-- v0.5.0 (2026-12-01): second open-brief round (owner's request), on a fresh branch. Pulled forward from "deferred past v1": pace and hold labels with a Pace drill and comparisons, where groups land by gun, decimal scores and MOA. New: personal bests.
+- v0.5.0 (2026-12-01): second open-brief round (owner's request), on a fresh branch. Pulled forward from "deferred past v1": pace and hold labels with a Pace drill and comparisons, where groups land by gun, decimal scores and MOA. New: personal bests, an optional group-size goal, and the round score on the session summary.
