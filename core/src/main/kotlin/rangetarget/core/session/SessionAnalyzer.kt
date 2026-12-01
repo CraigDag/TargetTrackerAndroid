@@ -159,6 +159,13 @@ class SessionAnalyzer(
         val smallest = rp?.holeDiameterMm ?: 5.6
         val shown = ChangeDetector.shownMask(view.image, box.pxPerMm)
         val usable = Mat(); Core.bitwise_and(shown, prevShown ?: shown, usable)
+        // The paper edge can move between photos (the card shifts or bends on the frame),
+        // and background showing past it looks just like a hole: only look where this
+        // photo shows paper too.
+        plausibleOutline(fit)?.let { o ->
+            val cur = CardZones.paperMask(box, o, CURRENT_EDGE_MM)
+            Core.bitwise_and(usable, cur, usable); cur.release()
+        }
         // A sharp photo compared with a blurry one shows the printed lines and numbers as
         // changes (darker and thinner), which read as holes. Blur the sharper of the two
         // to match the other before comparing.
@@ -290,6 +297,8 @@ class SessionAnalyzer(
         const val STATE_VERSION = 1
         /** An older hole this close to a new shot is already shown by that shot. */
         const val HINT_CLEAR_MM = 4.0
+        /** How far inside this photo's own paper edge to start looking for new holes. */
+        const val CURRENT_EDGE_MM = 4.0
 
         /**
          * An analyzer that carries on from what [stateDir] saved, as if it had just read

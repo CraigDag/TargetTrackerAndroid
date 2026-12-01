@@ -56,6 +56,7 @@ fun AppNav(app: RangeApp) {
             PatternsScreen(app, nav, it.arguments?.getString("sid"))
         }
         composable("markup") { MarkupScreen(app, nav) }
+        composable("compare") { CompareScreen(app, nav) }
         composable("kit") { KitScreen(app, nav) }
         composable("settings") { SettingsScreen(app, nav) }
         composable("about") { AboutScreen(nav) }

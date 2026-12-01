@@ -28,9 +28,7 @@ class CardZones(val box: ViewBox, paperOutlineMm: List<PointMm>, edgeMm: Double 
     val zone: ByteArray
 
     init {
-        paper = Mat.zeros(height, width, CvType.CV_8UC1)
-        val shrunk = paperOutlineMm.map { p -> val r = p.radius; if (r < 1e-9) p else PointMm(p.x * (r - edgeMm) / r, p.y * (r - edgeMm) / r) }
-        Imgproc.fillPoly(paper, listOf(MatOfPoint(*shrunk.map { box.toPx(it) }.toTypedArray())), Scalar(255.0))
+        paper = paperMask(box, paperOutlineMm, edgeMm)
         val inPaper = ByteArray(width * height).also { paper.get(0, 0, it) }
         val rb = CardGeometry.blackRadiusMm
         zone = ByteArray(width * height) { i ->
@@ -44,6 +42,14 @@ class CardZones(val box: ViewBox, paperOutlineMm: List<PointMm>, edgeMm: Double 
     fun release() = paper.release()
 
     companion object {
+        /** 255 inside [outlineMm] pulled in by [edgeMm], 0 elsewhere. */
+        fun paperMask(box: ViewBox, outlineMm: List<PointMm>, edgeMm: Double): Mat {
+            val m = Mat.zeros(box.heightPx, box.widthPx, CvType.CV_8UC1)
+            val shrunk = outlineMm.map { p -> val r = p.radius; if (r < 1e-9) p else PointMm(p.x * (r - edgeMm) / r, p.y * (r - edgeMm) / r) }
+            Imgproc.fillPoly(m, listOf(MatOfPoint(*shrunk.map { box.toPx(it) }.toTypedArray())), Scalar(255.0))
+            return m
+        }
+
         /** Stay this far inside the paper edge: the edge itself moves and frays between photos. */
         const val EDGE_MM = 2.0
         /** With only the nominal paper size to go on, keep further in: the real edge may be a few mm off. */
@@ -201,6 +207,10 @@ class Changes(
 object ChangeDetector {
     /** Colour difference counted as a change, on the beige and in the black (8-bit Lab units). */
     const val CHANGE_BEIGE = 16.0
+    /** A blob touching the edge of the compared area that reaches in less than this is a moved edge, not a hole. */
+    const val EDGE_STRIP_DEPTH_MM = 4.0
+    /** ... or that runs along the edge further than this (a hole clipped by the edge touches it for at most its width). */
+    const val EDGE_STRIP_LENGTH_MM = 15.0
     const val CHANGE_BLACK = 22.0
     /** Paint-marker ink: at least this colourful and this light. */
     const val INK_CHROMA = 22.0
@@ -232,12 +242,50 @@ object ChangeDetector {
         Imgproc.morphologyEx(holeMat, holeMat, Imgproc.MORPH_OPEN, disc(k))
         Imgproc.morphologyEx(holeMat, holeMat, Imgproc.MORPH_CLOSE, disc((1.0 * ppm).roundToInt() or 1))
         Core.bitwise_and(holeMat, zones.paper, holeMat)
+        dropTouchingEdge(holeMat, zones.paper, usable, ppm)
         val inkMat = Mat(h, w, CvType.CV_8UC1).also { it.put(0, 0, ink) }
         Imgproc.morphologyEx(inkMat, inkMat, Imgproc.MORPH_OPEN, disc(3))
         Imgproc.morphologyEx(inkMat, inkMat, Imgproc.MORPH_CLOSE, disc((1.0 * ppm).roundToInt() or 1))
         Core.bitwise_and(inkMat, zones.paper, inkMat)
         val changedMat = Mat(h, w, CvType.CV_8UC1).also { it.put(0, 0, changed) }
         return Changes(holeMat, inkMat, changedMat)
+    }
+
+    /**
+     * A hole is surrounded by paper. Change that touches the edge of the area being
+     * compared is the paper's edge (or the photo's) having moved between photos, not
+     * a hole, so those blobs are removed from [holes].
+     */
+    internal fun dropTouchingEdge(holes: Mat, paper: Mat, usable: Mat, ppm: Double) {
+        val region = Mat(); Core.bitwise_and(paper, usable, region)
+        val inner = Mat(); Imgproc.erode(region, inner, Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(5.0, 5.0)))
+        val band = Mat(); Core.subtract(region, inner, band)
+        val labels = Mat()
+        val n = Imgproc.connectedComponents(holes, labels, 8, CvType.CV_32S)
+        if (n > 1) {
+            val w = holes.cols(); val h = holes.rows()
+            val lab = IntArray(w * h).also { labels.get(0, 0, it) }
+            val b = ByteArray(w * h).also { band.get(0, 0, it) }
+            val contact = IntArray(n)
+            for (i in lab.indices) if (b[i].toInt() != 0 && lab[i] > 0) contact[lab[i]]++
+            if (contact.any { it > 0 }) {
+                // How far each blob reaches in from the edge: a real hole clipped by the edge
+                // still reaches most of its width in; a moved edge leaves a thin strip.
+                val dist = Mat(); Imgproc.distanceTransform(region, dist, Imgproc.DIST_L2, 3)
+                val d = FloatArray(w * h).also { dist.get(0, 0, it) }; dist.release()
+                val depth = FloatArray(n)
+                for (i in lab.indices) { val l = lab[i]; if (l > 0 && contact[l] > 0 && d[i] > depth[l]) depth[l] = d[i] }
+                val drop = BooleanArray(n) { l ->
+                    l > 0 && contact[l] > 0 && (depth[l] / ppm < EDGE_STRIP_DEPTH_MM || contact[l] / 2.0 / ppm > EDGE_STRIP_LENGTH_MM)
+                }
+                if (drop.any { it }) {
+                    val px = ByteArray(w * h).also { holes.get(0, 0, it) }
+                    for (i in lab.indices) if (drop[lab[i]]) px[i] = 0
+                    holes.put(0, 0, px)
+                }
+            }
+        }
+        region.release(); inner.release(); band.release(); labels.release()
     }
 
     /** 255 where [view] shows the photo, 0 where the warp ran off it (pure black), shrunk by a few mm. */

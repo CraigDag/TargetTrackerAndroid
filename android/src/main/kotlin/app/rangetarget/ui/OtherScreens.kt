@@ -62,6 +62,7 @@ fun StatsScreen(app: RangeApp, nav: NavHostController) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             MainButton("Patterns", enabled = sessions.any { it.rounds.isNotEmpty() }) { nav.navigate("patterns") }
+            SecondButton("Compare", enabled = sessions.count { it.rounds.isNotEmpty() } >= 2) { nav.navigate("compare") }
         }
         Muted("Patterns lays all your groups on top of each other to show how your shots spread and where groups land.")
         val settings by app.store.settings.collectAsState()
@@ -248,7 +249,7 @@ fun SettingsScreen(app: RangeApp, nav: NavHostController) {
                 FilterChip(settings.angleUnit == k, { app.store.saveSettings(app.store.settings.value.copy(angleUnit = k)) }, { Text(t) })
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
                 Text("Decimal scores")
                 Muted("Also show scores in tenths (10.0 to 10.9 in the 10 ring), worked out from where each hole is.")
