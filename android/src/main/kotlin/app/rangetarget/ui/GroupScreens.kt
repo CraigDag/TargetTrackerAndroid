@@ -305,6 +305,10 @@ fun SummaryScreen(app: RangeApp, nav: NavHostController, sid: String) {
                 Muted("groups made it. " + if (sizes.all { it <= gl }) "Time for a tighter goal?" else "Closest miss: ${mm(sizes.filter { it > gl }.min() - gl)} over.")
             }
         }
+        // Did groups grow or shrink through the session? Per round, average size as an angle.
+        Observations.session(s.rounds.sortedBy { it.number }.mapNotNull { r ->
+            s.groups(r).groups.mapNotNull { it.metrics?.takeIf { m -> m.shots >= 2 }?.extremeSpreadMrad }.takeIf { it.isNotEmpty() }?.average()
+        })?.let { Panel { Label("Through the session"); Text(it) } }
         if (s.rounds.isNotEmpty()) OutlinedButton({ nav.navigate("patterns?sid=$sid") }, Modifier.fillMaxWidth()) { Text("Patterns in this session") }
         if (s.rounds.isEmpty()) Muted("No rounds yet.")
         s.rounds.sortedBy { it.number }.forEach { r ->

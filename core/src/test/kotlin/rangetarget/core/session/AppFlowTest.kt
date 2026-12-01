@@ -62,6 +62,14 @@ class AppFlowTest {
     }
 
     @Test
+    fun `session observation notices groups growing or shrinking, and stays quiet otherwise`() {
+        assertEquals(null, Observations.session(listOf(2.0, 2.1)))
+        assertEquals(null, Observations.session(listOf(2.0, 2.2, 2.1, 2.0)))
+        assertTrue(Observations.session(listOf(1.5, 1.6, 2.4, 2.5))!!.startsWith("Groups grew"))
+        assertTrue(Observations.session(listOf(3.0, 2.0, 1.8))!!.startsWith("Groups got smaller"))
+    }
+
+    @Test
     fun `a lone photo lists every hole on the real card`() {
         OpenCvTestSupport.load()
         val f = File(OpenCvTestSupport.repoRoot, "test_data/real/2026-11-21_card01_final.jpg")

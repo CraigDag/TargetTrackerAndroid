@@ -24,4 +24,23 @@ object Observations {
         return m.offsetWords?.let { if (it == "on the aim point") "This group is centred on its aim point. What did you focus on?" else "This group landed $it. Where did you think the shots went?" }
             ?: "How did this group feel compared with how it looks?"
     }
+
+    /**
+     * Across a session: whether groups grew or shrank from the first rounds to the
+     * last ([sizesMrad] is each round's average group size as an angle, in order,
+     * so rounds at different distances compare). Null when there are fewer than 3
+     * rounds or no clear change.
+     */
+    fun session(sizesMrad: List<Double>): String? {
+        if (sizesMrad.size < 3) return null
+        val half = sizesMrad.size / 2
+        val early = sizesMrad.take(half).average()
+        val late = sizesMrad.takeLast(half).average()
+        val pct = { a: Double, b: Double -> Math.round((a / b - 1) * 100).toInt() }
+        return when {
+            late > 1.25 * early -> "Groups grew as the session went on: the last rounds were about ${pct(late, early)}% bigger than the first. What changed as you went: focus, grip, getting tired?"
+            early > 1.25 * late -> "Groups got smaller as the session went on: the last rounds were about ${pct(early, late)}% tighter than the first. What helped once you'd settled in?"
+            else -> null
+        }
+    }
 }

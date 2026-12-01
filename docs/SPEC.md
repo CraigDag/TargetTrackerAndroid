@@ -234,6 +234,8 @@ Agreed with the owner on 2026-11-21 from a clickable mock-up and the owner's own
 
 **Goal** (quick plan, optional): "every group inside N mm". The plan screen shows the shooter's usual group size at the chosen distance to help pick it. Each group's result says whether it made the goal (or by how much it missed); the session summary shows how many groups made it. Round rows on the summary also show the score of groups shot at the card centre (Precision series).
 
+**Through the session** (session summary): with 3+ rounds, if the last rounds' groups (as angles) are over 25% bigger or smaller than the first rounds', a plain note says so with a question. **Home** lists the three most recent sessions.
+
 **Units and decimal scores** (Settings). Angles in mrad (default) or MOA. Optional decimal scores (tenths, 10.0–10.9 in the 10 ring, from the hole's inner edge) shown next to whole-ring scores for groups at the card centre; a guide only.
 
 **Markup:** pick a photo **by session**, or **from device** (a gallery photo, which adds a session by hand, labelled as such; a lone photo has nothing to diff against, so every hole is a candidate and the shooter circles only the groups to measure). Then redraw, remove or add loops and mark flyers, with the edit history above.

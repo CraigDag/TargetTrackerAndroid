@@ -143,6 +143,11 @@ fun HomeScreen(app: RangeApp, nav: NavHostController) {
             Text("${open.drill}, ${dateText(open.createdAt)}", fontWeight = FontWeight.SemiBold)
             Muted("${open.rounds.size} round${if (open.rounds.size == 1) "" else "s"} so far. Tap to carry on.")
         }
+        val recent = sessions.filter { it.rounds.isNotEmpty() && it.id != open?.id }.take(3)
+        if (recent.isNotEmpty()) {
+            Label("Recent sessions")
+            recent.forEach { r -> SessionRow(app, r) { nav.navigate("summary/${r.id}") } }
+        }
         if (sessions.none { it.demo }) TextButton({ val d = Demo.create(app.store); nav.navigate("baseline/${d.id}") }) { Text("Try a sample session (no range needed)") }
         if (sessions.size < 3) TextButton({ nav.navigate("guide") }) { Text("New here? How it works") }
         Muted("Everything stays on this phone unless you export it.")
