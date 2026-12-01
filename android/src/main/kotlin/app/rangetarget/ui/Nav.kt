@@ -58,6 +58,7 @@ fun AppNav(app: RangeApp) {
         }
         composable("markup") { MarkupScreen(app, nav) }
         composable("compare") { CompareScreen(app, nav) }
+        composable("diary") { DiaryScreen(app, nav) }
         composable("kit?tab={tab}", listOf(navArgument("tab") { defaultValue = "Guns" })) { KitScreen(app, nav, it.arguments?.getString("tab") ?: "Guns") }
         composable("settings") { SettingsScreen(app, nav) }
         composable("about") { AboutScreen(nav) }

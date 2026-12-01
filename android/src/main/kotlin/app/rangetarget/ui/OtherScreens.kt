@@ -67,6 +67,7 @@ fun StatsScreen(app: RangeApp, nav: NavHostController) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             MainButton("Patterns", enabled = sessions.any { it.rounds.isNotEmpty() }) { nav.navigate("patterns") }
             SecondButton("Compare", enabled = sessions.count { it.rounds.isNotEmpty() } >= 2) { nav.navigate("compare") }
+            SecondButton("Notes") { nav.navigate("diary") }
         }
         Muted("Patterns lays all your groups on top of each other to show how your shots spread and where groups land.")
         val settings by app.store.settings.collectAsState()
@@ -81,6 +82,25 @@ fun StatsScreen(app: RangeApp, nav: NavHostController) {
         Label("Sessions")
         if (sessions.isEmpty()) Muted("No sessions yet.")
         sessions.forEach { s -> SessionRow(app, s) { nav.navigate("summary/${s.id}") } }
+    }
+}
+
+/** Every round note and "for next time" line, newest session first: the shooter's own training diary. */
+@Composable
+fun DiaryScreen(app: RangeApp, nav: NavHostController) {
+    val sessions by app.store.sessions.collectAsState()
+    Screen("Your notes", onBack = { nav.popBackStack() }) {
+        val withNotes = sessions.filter { s -> s.nextFocus.isNotBlank() || s.rounds.any { it.note.isNotBlank() } }
+        Muted("What you wrote on round results and under \"For next time\", newest first. Reading them back is a good way to spot what keeps coming up.")
+        if (withNotes.isEmpty()) Muted("No notes yet.")
+        withNotes.forEach { s ->
+            Panel(Modifier.clickable { nav.navigate("summary/${s.id}") }) {
+                Text("${s.drill} · ${dateText(s.createdAt)}", fontWeight = FontWeight.SemiBold)
+                Muted(listOfNotNull(metres(s.distanceM), app.store.gun(s.gunId)?.name, s.averageSize()?.let { "average group ${mm(it.first)}" }).joinToString(" · "))
+                s.rounds.sortedBy { it.number }.filter { it.note.isNotBlank() }.forEach { r -> Text("Round ${r.number}: \u201c${r.note.trim()}\u201d") }
+                if (s.nextFocus.isNotBlank()) Text("For next time: ${s.nextFocus.trim()}", fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 
