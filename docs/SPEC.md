@@ -230,7 +230,7 @@ Agreed with the owner on 2026-11-21 from a clickable mock-up and the owner's own
 
 **Labels.** Each group can carry a declared pace (slow, medium, fast, rapid; never measured) and each round how the gun was held (two hands, one hand, weak hand). The **Pace** drill (4 groups of 5) labels the groups slow → rapid in drawing order; any label can be changed on the circle screen. Results show the round's group size by pace; View stats compares group size by pace and by hold across sessions. Labels are in the CSV export.
 
-**Personal bests and where groups land by gun** (View stats). The smallest group for each distance and shot count shot at least twice, with its date. For each gun with 3+ aimed groups, where its groups land on average from the aim point, with a question (sights or hold?) rather than a verdict.
+**Personal bests and where groups land by gun** (View stats). The smallest group for each distance and shot count shot at least twice, with its date. For each gun with 3+ aimed groups, where its groups land on average from the aim point, with a question (sights or hold?) rather than a verdict. Once a gun has 3+ aimed groups in other sessions, each group's result with that gun also says where the gun usually lands and where this group is from that usual spot, to help tell a club gun's sights apart from the shooter's own aim.
 
 **Goal** (quick plan, optional): "every group inside N mm". The plan screen shows the shooter's usual group size at the chosen distance to help pick it. Each group's result says whether it made the goal (or by how much it missed); the session summary shows how many groups made it. Round rows on the summary also show the score of groups shot at the card centre (Precision series).
 

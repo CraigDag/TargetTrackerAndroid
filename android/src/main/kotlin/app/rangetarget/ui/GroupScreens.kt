@@ -29,10 +29,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import rangetarget.core.flags.FlagCode
 import rangetarget.core.geometry.CardGeometry
+import rangetarget.core.geometry.PointMm
 import rangetarget.core.session.DrawnGroups
 import rangetarget.core.session.DrawnLoop
 import rangetarget.core.session.GroupReading
+import rangetarget.core.session.Metrics
 import rangetarget.core.session.Observations
+import rangetarget.core.session.Patterns
 import rangetarget.core.session.ShotReading
 import rangetarget.core.session.ShotSource
 import java.io.File
@@ -196,7 +199,7 @@ private fun GroupEditRow(g: GroupReading, aimNumbers: List<Int>, pace: String?, 
 // ---------------------------------------------------------------- results
 
 @Composable
-fun GroupResult(g: GroupReading, pace: String? = null, decimalOf: List<ShotReading>? = null, goalMm: Double? = null) {
+fun GroupResult(g: GroupReading, pace: String? = null, decimalOf: List<ShotReading>? = null, goalMm: Double? = null, usual: Pair<PointMm, Int>? = null) {
     val m = g.metrics
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -215,6 +218,12 @@ fun GroupResult(g: GroupReading, pace: String? = null, decimalOf: List<ShotReadi
         }
         Muted("Average distance from the group's middle: ${mm(m.meanRadiusMm)}. Wide ${mm(m.horizontalSpreadMm)}, tall ${mm(m.verticalSpreadMm)}.")
         m.offsetWords?.let { Text("Group middle: $it of the aim point", color = if (it == "on the aim point") Good else MaterialTheme.colorScheme.onSurface) }
+        // Club guns: where this gun usually puts groups (other sessions), and this group measured from that spot.
+        val off = m.offsetFromAimMm
+        if (usual != null && off != null && Metrics.words(usual.first) != "on the aim point") {
+            val from = Metrics.words(off - usual.first).let { if (it == "on the aim point") "right on it" else it }
+            Muted("This gun's groups usually land ${Metrics.words(usual.first)} of the aim point at ${metres(m.distanceM)} (${usual.second} groups in other sessions). From that usual spot, this group is $from.")
+        }
         if (g.aimPointNumber == 0) {
             val dec = decimalOf?.sumOf { CardGeometry.decimalScore(it.centreMm, it.diameterMm) }
             Text("Score ${m.totalScore} (whole rings, card score at ${metres(m.distanceM)})" + (dec?.let { " · decimal %.1f".format(it) } ?: ""))
@@ -257,8 +266,15 @@ fun ResultsScreen(app: RangeApp, nav: NavHostController, sid: String, n: Int, fr
             Muted("You set the pace; the app never times shots. What changes in your shooting as the pace goes up?")
         }
         val decimals = app.store.settings.collectAsState().value.decimalScores
+        val gun = r.gunId ?: s.gunId
+        val usual = remember(sessions, gun, r.distanceM) {
+            gun?.let { id ->
+                val p = Patterns(sessions.filter { it.id != sid }.flatMap { kitGroups(it) }.filter { it.gunId == id }.map { it.group }, r.distanceM)
+                p.averageOffset?.takeIf { p.middlesFromAim.size >= 3 }?.let { it to p.middlesFromAim.size }
+            }
+        }
         out.groups.forEachIndexed { i, g ->
-            GroupResult(g, r.marking.loops.getOrNull(i)?.pace, if (decimals) out.shots.filter { it.groupId == g.id } else null, s.goalMm)
+            GroupResult(g, r.marking.loops.getOrNull(i)?.pace, if (decimals) out.shots.filter { it.groupId == g.id } else null, s.goalMm, usual)
         }
         RoundNote(app, sid, r)
         if (out.unassigned.isNotEmpty()) Muted("${out.unassigned.size} hole${if (out.unassigned.size == 1) "" else "s"} not in any group (not counted).")
