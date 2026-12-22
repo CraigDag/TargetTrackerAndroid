@@ -288,11 +288,25 @@ object ChangeDetector {
         region.release(); inner.release(); band.release(); labels.release()
     }
 
-    /** 255 where [view] shows the photo, 0 where the warp ran off it (pure black), shrunk by a few mm. */
+    /**
+     * 255 where [view] shows the photo, 0 where the warp ran off it, shrunk by a few mm.
+     * Off the photo is pure black that reaches the edge of the view; pure black further
+     * in is part of the picture (the middle of a hole in deep shadow is often clipped
+     * to black), so it must still be compared.
+     */
     fun shownMask(view: Mat, ppm: Double): Mat {
-        val off = Mat()
-        Core.inRange(view, Scalar(0.0, 0.0, 0.0), Scalar(0.0, 0.0, 0.0), off)
-        val shown = Mat(); Core.bitwise_not(off, shown); off.release()
+        val black = Mat()
+        Core.inRange(view, Scalar(0.0, 0.0, 0.0), Scalar(0.0, 0.0, 0.0), black)
+        val w = black.cols(); val h = black.rows()
+        val labels = Mat()
+        val n = Imgproc.connectedComponents(black, labels, 4, CvType.CV_32S)
+        val lab = IntArray(w * h).also { labels.get(0, 0, it) }
+        black.release(); labels.release()
+        val off = BooleanArray(n)
+        for (x in 0 until w) { off[lab[x]] = true; off[lab[(h - 1) * w + x]] = true }
+        for (y in 0 until h) { off[lab[y * w]] = true; off[lab[y * w + w - 1]] = true }
+        off[0] = false // label 0 is everything that isn't black
+        val shown = Mat(h, w, CvType.CV_8UC1).also { m -> m.put(0, 0, ByteArray(w * h) { if (off[lab[it]]) 0 else -1 }) }
         Morph.erodeDisc(shown, shown, ((8 * ppm).roundToInt() or 1))
         return shown
     }

@@ -26,10 +26,9 @@ data class FoundHole(
 /**
  * Turns the blobs of newly missing paper into hole centres.
  *
- * A clean, round blob is one hole, centred on its middle. Anything else is
- * covered with circles the size of one hole, one at a time, each placed where
- * it explains the most missing paper: two touching holes become two circles,
- * and a crescent next to an old hole (a shot that went partly through it,
+ * A clean, round blob is one hole, centred on its middle. A merged blob is matched
+ * with as many circles the size of one hole as it takes, placed together. A crescent
+ * next to an old hole (a shot that went partly through it,
  * docs/SPEC.md Edge cases) becomes one circle that also overlaps the old hole.
  */
 class HoleFitter(
@@ -161,9 +160,10 @@ class HoleFitter(
     private fun fit(b: Blob, forced: Int?) {
         val ratio = b.area / discArea
         // One round hole, or a blob that must be one hole (a group had too many): its middle.
-        if ((forced == null && !b.touchesOld && b.solidity > 0.85 && ratio in 0.55..1.55) || (forced == 1 && !b.touchesOld)) {
+        if ((forced == null && !b.touchesOld && b.solidity > SINGLE_SOLIDITY && ratio in 0.55..SINGLE_MAX_RATIO) || (forced == 1 && !b.touchesOld)) {
             b.circles = listOf(Point(b.cx, b.cy)); b.uncovered = 0; return
         }
+        if (!b.touchesOld) { fitTogether(b, forced); return }
         val covered = HashSet<Int>()
         val circles = ArrayList<Point>()
         val maxK = forced ?: max(1, (ratio * 1.6).roundToInt() + 1)
@@ -191,6 +191,122 @@ class HoleFitter(
         val all = HashSet<Int>(); circles.forEach { cover(b, it, all) }
         b.circles = circles
         b.uncovered = b.area - all.size
+    }
+
+    /**
+     * Fits a merged blob away from old holes: for 1, 2, 3... circles, finds the places
+     * where all of them together match the missing paper best (missing paper left
+     * uncovered plus paper wrongly covered), and stops when one more circle no longer
+     * improves the match by [MIN_GAIN]. Placing circles one at a time instead puts the
+     * first in the middle of a tight group, which hides the shots around it.
+     */
+    private fun fitTogether(b: Blob, forced: Int?) {
+        val win = Window(b)
+        val most = forced ?: (b.area / discArea * 2.5).toInt().coerceIn(2, MAX_TOGETHER)
+        var best = win.best(1, emptyList())
+        for (k in 2..most) {
+            val next = win.best(k, best.first)
+            if (forced == null && best.second - next.second < MIN_GAIN * discArea) break
+            best = next
+        }
+        b.circles = best.first
+        val all = HashSet<Int>(); b.circles.forEach { cover(b, it, all) }
+        b.uncovered = b.area - all.size
+    }
+
+    /** The pixels round one blob, for trying many circle positions quickly. */
+    private inner class Window(private val b: Blob) {
+        private val pad = r.toInt() + 2
+        private val x0 = b.x0 - pad
+        private val y0 = b.y0 - pad
+        private val ww = b.x1 - b.x0 + 1 + 2 * pad
+        private val hh = b.y1 - b.y0 + 1 + 2 * pad
+        /** 1 missing paper of this blob, -1 paper that is still there, 0 can't say (old hole, ink). */
+        private val value = IntArray(ww * hh) { i ->
+            val x = x0 + i % ww; val y = y0 + i / ww
+            if (x < 0 || y < 0 || x >= w || y >= h) -1 else (y * w + x).let { k -> if (label[k] == b.id) 1 else if (allowed[k].toInt() == 0) -1 else 0 }
+        }
+        private val count = IntArray(ww * hh)
+        private val ri = r.toInt()
+        /** Half-width of the disc on each row. */
+        private val half = IntArray(2 * ri + 1) { sqrt(r * r - (it - ri) * (it - ri)).toInt() }
+        private val spots = (0 until ww * hh).filter { value[it] == 1 }
+
+        private fun put(c: IntArray, by: Int) {
+            for (dy in -ri..ri) { val y = c[1] + dy; if (y < 0 || y >= hh) continue
+                for (x in max(0, c[0] - half[dy + ri])..min(ww - 1, c[0] + half[dy + ri])) count[y * ww + x] += by }
+        }
+
+        /** What a circle at ([cx], [cy]) adds to the match, given the circles already [put] down. */
+        private fun gain(cx: Int, cy: Int): Int {
+            var s = 0
+            for (dy in -ri..ri) { val y = cy + dy; if (y < 0 || y >= hh) continue
+                for (x in max(0, cx - half[dy + ri])..min(ww - 1, cx + half[dy + ri])) { val i = y * ww + x; if (count[i] == 0) s += value[i] } }
+            return s
+        }
+
+        /** The best [k] circles found from several starts, with how badly they still match (pixels). */
+        fun best(k: Int, before: List<Point>): Pair<List<Point>, Double> {
+            val starts = ArrayList<List<IntArray>>()
+            // From the best k-1 circles plus one in the largest uncovered place, and from
+            // spreads of points over the blob beginning at different places.
+            if (before.size == k - 1) {
+                val at = before.map { intArrayOf(it.x.roundToInt() - x0, it.y.roundToInt() - y0) }
+                at.forEach { put(it, 1) }
+                val far = spots.filter { count[it] == 0 }.ifEmpty { spots }.maxBy { gain(it % ww, it / ww) }
+                at.forEach { put(it, -1) }
+                starts += at.map { it.copyOf() } + intArrayOf(far % ww, far / ww)
+            }
+            for (t in 0 until STARTS) starts += spread(k, spots[(spots.size - 1) * t / (STARTS - 1)])
+            var best: List<IntArray> = starts[0]; var cost = Double.MAX_VALUE
+            for (s in starts) { val c = settle(s); if (c < cost) { cost = c; best = s } }
+            return best.map { Point((it[0] + x0).toDouble(), (it[1] + y0).toDouble()) } to cost
+        }
+
+        /** [k] middles spread over the blob (k-means, first middle at [first], the rest as far from the others as possible). */
+        private fun spread(k: Int, first: Int): List<IntArray> {
+            val c = ArrayList<DoubleArray>(); c += doubleArrayOf((first % ww).toDouble(), (first / ww).toDouble())
+            fun d(i: Int, p: DoubleArray): Double { val dx = i % ww - p[0]; val dy = i / ww - p[1]; return dx * dx + dy * dy }
+            while (c.size < k) { val i = spots.maxBy { s -> c.minOf { d(s, it) } }; c += doubleArrayOf((i % ww).toDouble(), (i / ww).toDouble()) }
+            repeat(6) {
+                val sx = DoubleArray(k); val sy = DoubleArray(k); val n = IntArray(k)
+                for (s in spots) { val j = c.indices.minBy { d(s, c[it]) }; sx[j] += (s % ww).toDouble(); sy[j] += (s / ww).toDouble(); n[j]++ }
+                for (j in 0 until k) if (n[j] > 0) c[j] = doubleArrayOf(sx[j] / n[j], sy[j] / n[j])
+            }
+            return c.map { intArrayOf(it[0].roundToInt(), it[1].roundToInt()) }
+        }
+
+        /** Moves the circles, one at a time, to where they match best until none wants to move. Returns the mismatch left. */
+        private fun settle(c: List<IntArray>): Double {
+            c.forEach { put(it, 1) }
+            for (step in intArrayOf(4, 2, 1)) {
+                var moved = true; var rounds = 0
+                while (moved && rounds++ < 25) {
+                    moved = false
+                    for (p in c) {
+                        put(p, -1)
+                        var g = gain(p[0], p[1]); var bx = p[0]; var by = p[1]
+                        for (dy in -1..1) for (dx in -1..1) if (dx != 0 || dy != 0) {
+                            val v = gain(p[0] + dx * step, p[1] + dy * step)
+                            if (v > g) { g = v; bx = p[0] + dx * step; by = p[1] + dy * step }
+                        }
+                        if (bx != p[0] || by != p[1]) { p[0] = bx; p[1] = by; moved = true }
+                        put(p, 1)
+                    }
+                }
+            }
+            // Real holes are not perfect circles: two circles nearly on top of each other
+            // are one ragged hole, not two shots.
+            val near = max(MIN_APART * 2 * r, MIN_APART_MM * ppm)
+            for (i in c.indices) for (j in i + 1 until c.size) {
+                val dx = (c[i][0] - c[j][0]).toDouble(); val dy = (c[i][1] - c[j][1]).toDouble()
+                if (dx * dx + dy * dy < near * near) { c.forEach { put(it, -1) }; return Double.MAX_VALUE / 2 }
+            }
+            var cost = 0
+            for (i in value.indices) if (value[i] == 1 && count[i] == 0) cost++ else if (value[i] == -1 && count[i] > 0) cost++
+            c.forEach { put(it, -1) }
+            return cost.toDouble()
+        }
     }
 
     /** Best circle centre: most uncovered blob pixels inside, minus pixels that must be paper. */
@@ -255,6 +371,25 @@ class HoleFitter(
         const val MIN_EXTRA_LEFT = 0.5
         /** ...and the circle explains at least this much of it (in holes). */
         const val MIN_EXTRA_GAIN = 0.5
+        /**
+         * Away from old holes, another circle goes into a merged blob if it makes the circles
+         * match the missing paper better by at least this much (in holes).
+         */
+        const val MIN_GAIN = 0.2
+        /**
+         * A blob at least this solid and at most this big (in holes) is one hole. Real single
+         * holes vary this much (torn paper, shadow), so a tighter limit splits some of them.
+         */
+        const val SINGLE_SOLIDITY = 0.85
+        const val SINGLE_MAX_RATIO = 1.55
+        /** Two shots closer than this share of a hole's width are taken as one ragged hole. */
+        const val MIN_APART = 0.45
+        /** ...and so are two shots closer than this, however small the hole. */
+        const val MIN_APART_MM = 3.0
+        /** Different starting places tried for each number of circles. */
+        private const val STARTS = 5
+        /** Most circles looked for in one merged blob. */
+        private const val MAX_TOGETHER = 12
 
         /**
          * Visible hole size from this round's clean, separate holes (median of

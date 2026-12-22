@@ -17,6 +17,8 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import app.rangetarget.RangeApp
 import app.rangetarget.data.StoredSession
+import app.rangetarget.data.real
+import rangetarget.core.session.missingShots
 import rangetarget.core.geometry.CardGeometry
 import rangetarget.core.geometry.PointMm
 import rangetarget.core.session.PatternGroup
@@ -25,7 +27,9 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /** One measured group with the kit it was shot with, for patterns and comparisons. */
-data class KitGroup(val group: PatternGroup, val gunId: String?, val ammoId: String?, val sessionId: String, val pace: String? = null, val hold: String? = null, val takenAt: Long = 0)
+data class KitGroup(val group: PatternGroup, val gunId: String?, val ammoId: String?, val sessionId: String, val pace: String? = null, val hold: String? = null, val takenAt: Long = 0,
+    /** False when shots are missing: the group may really be bigger. */
+    val complete: Boolean = true)
 
 /** Every circled group in [s] with 2+ shots, with its shots, aim point and distance. */
 fun kitGroups(s: StoredSession): List<KitGroup> = s.rounds.flatMap { r ->
@@ -35,8 +39,8 @@ fun kitGroups(s: StoredSession): List<KitGroup> = s.rounds.flatMap { r ->
     out.groups.mapIndexedNotNull { i, g ->
         val shots = g.shotIds.mapNotNull { byId[it]?.centreMm }
         if (shots.size < 2) null
-        else KitGroup(PatternGroup(shots, g.aimPointNumber?.let { aimAt[it] }, r.distanceM), r.gunId ?: s.gunId, r.ammoId ?: s.ammoId, s.id,
-            r.marking.loops.getOrNull(i)?.pace, r.hold, r.takenAt)
+        else KitGroup(PatternGroup(shots, g.aimPointNumber?.let { aimAt[it] }, r.distanceM), r.gunId, r.ammoId, s.id,
+            r.marking.loops.getOrNull(i)?.pace, r.hold, r.takenAt, g.missingShots == 0)
     }
 }
 
@@ -47,7 +51,9 @@ fun kitGroups(s: StoredSession): List<KitGroup> = s.rounds.flatMap { r ->
  */
 @Composable
 fun PatternsScreen(app: RangeApp, nav: NavHostController, sid: String?) {
-    val sessions by app.store.sessions.collectAsState()
+    val everything by app.store.sessions.collectAsState()
+    // The sample session only shows when looked at on its own.
+    val sessions = remember(everything, sid) { everything.filter { !it.demo || it.id == sid } }
     val settings by app.store.settings.collectAsState()
     val kit by app.store.kit.collectAsState()
     var scope by remember { mutableStateOf(if (sid != null) "this" else "all") }
@@ -55,8 +61,8 @@ fun PatternsScreen(app: RangeApp, nav: NavHostController, sid: String?) {
     val all = remember(sessions) { sessions.flatMap { kitGroups(it) } }
     val chosen = when (scope) {
         "this" -> all.filter { it.sessionId == sid }
-        "last5" -> sessions.take(5).map { it.id }.toSet().let { ids -> all.filter { it.sessionId in ids } }
-        else -> all
+        "last5" -> sessions.real().take(5).map { it.id }.toSet().let { ids -> all.filter { it.sessionId in ids } }
+        else -> sessions.real().map { it.id }.toSet().let { ids -> all.filter { it.sessionId in ids } }
     }.filter { gunId == null || it.gunId == gunId }
     val ref = settings.defaultDistanceM
     val p = remember(chosen, ref) { Patterns(chosen.map { it.group }, ref) }
@@ -150,7 +156,7 @@ private fun spreadMm(g: PatternGroup): Double {
 @Composable
 fun PersonalBests(groups: List<KitGroup>) {
     // Group by distance (rounded to the metre) and shot count; keep the common counts only.
-    val buckets = groups.filter { it.group.shotsMm.size >= 3 }
+    val buckets = groups.filter { it.complete && it.group.shotsMm.size >= 3 }
         .groupBy { Math.round(it.group.distanceM).toInt() to it.group.shotsMm.size }
         .filter { it.value.size >= 2 }
     if (buckets.isEmpty()) return
@@ -166,7 +172,7 @@ fun PersonalBests(groups: List<KitGroup>) {
                 Text(mm(spreadMm(best.group)), fontWeight = FontWeight.SemiBold)
             }
         }
-        Muted("Smallest group (widest two shots) for each distance and number of shots you've shot at least twice.")
+        Muted("Smallest group (widest two shots) for each distance and number of shots you've shot at least twice. Groups with missing shots don't count.")
     }
 }
 
@@ -197,7 +203,7 @@ fun GunLanding(rows: List<Pair<String, List<PatternGroup>>>, refM: Double) {
 fun CompareScreen(app: RangeApp, nav: NavHostController) {
     val sessions by app.store.sessions.collectAsState()
     val settings by app.store.settings.collectAsState()
-    val usable = sessions.filter { s -> kitGroups(s).isNotEmpty() }
+    val usable = sessions.real().filter { s -> kitGroups(s).isNotEmpty() }
     var aId by remember { mutableStateOf(usable.getOrNull(1)?.id) }
     var bId by remember { mutableStateOf(usable.getOrNull(0)?.id) }
     val ref = settings.defaultDistanceM

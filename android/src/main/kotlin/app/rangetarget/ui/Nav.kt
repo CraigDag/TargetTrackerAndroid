@@ -23,6 +23,7 @@ import app.rangetarget.RangeApp
 import app.rangetarget.data.Demo
 import app.rangetarget.data.StoredSession
 import app.rangetarget.data.lastFocus
+import app.rangetarget.data.real
 import kotlinx.coroutines.launch
 
 /** Where to pick up an unfinished session. */
@@ -118,7 +119,7 @@ fun HomeScreen(app: RangeApp, nav: NavHostController) {
         if (exporting) Muted("Packing up everything to export…")
 
         // The big stats tile.
-        val sized = sessions.mapNotNull { s -> s.averageSize()?.let { s to it } }
+        val sized = sessions.real().mapNotNull { s -> s.averageSize()?.let { s to it } }
         Card(
             Modifier.fillMaxWidth().clickable { nav.navigate("stats") }, shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
@@ -131,7 +132,7 @@ fun HomeScreen(app: RangeApp, nav: NavHostController) {
                 } else {
                     val (s, size) = sized.first()
                     Big("${mm(size.first)} average group")
-                    Muted("Last session ${dateText(s.createdAt)} at ${metres(s.distanceM)} · ${sessions.size} session${if (sessions.size == 1) "" else "s"} in total")
+                    Muted("Last session ${dateText(s.createdAt)} at ${metres(s.distanceM)} · ${sessions.real().size} session${if (sessions.real().size == 1) "" else "s"} in total")
                     if (sized.size >= 2) SizeChart(sized.reversed().map { it.second.second }, Modifier.fillMaxWidth().height(70.dp))
                 }
             }

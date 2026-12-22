@@ -46,7 +46,7 @@ object AutoDemo {
                 app.store.update(ID) { s -> s.copy(rounds = s.rounds.map { r -> if (r.number != n) r else r.copy(marking = r.marking.copy(loops = r.paintLoops), original = r.marking.copy(loops = r.paintLoops)) }) }
             }
             app.store.update(ID) { it.copy(goalMm = 35.0, nextFocus = "Example: keep the front sight sharp all the way through the trigger press.", rounds = it.rounds.map { r -> if (r.number == 1) r.copy(note = "Example note: felt the trigger pull wander on group 2.", hold = "Two hands", marking = r.marking.copy(loops = r.marking.loops.mapIndexed { i, l -> l.copy(pace = PACES[i % 4]) })) else r }) }
-            app.store.update(ID) { it.copy(finished = true) }
+            app.store.update(ID) { it.copy(finished = true, demo = false) } // so the Stats screens have something to show
             val s = app.store.session(ID)!!
             Log.i("RangeTarget", "demo ready in ${System.currentTimeMillis() - t0} ms: " +
                 s.rounds.joinToString { r -> "round ${r.number}: ${r.shots.size} holes, ${s.groups(r).groups.size} groups, ${r.analysisMillis} ms" })

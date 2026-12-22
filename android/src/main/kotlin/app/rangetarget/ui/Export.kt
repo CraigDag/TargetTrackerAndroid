@@ -12,6 +12,9 @@ import androidx.core.content.FileProvider
 import app.rangetarget.data.Store
 import app.rangetarget.data.StoredSession
 import rangetarget.core.geometry.PointMm
+import rangetarget.core.session.Goal
+import rangetarget.core.session.GoalResult
+import rangetarget.core.session.missingShots
 import rangetarget.core.session.ViewBox
 import java.io.File
 import java.util.zip.ZipEntry
@@ -43,8 +46,8 @@ object Export {
         lines += "${s.drill} · ${dateText(s.createdAt)} · ${metres(s.distanceM)}" + (store.gun(s.gunId)?.let { " · ${it.name}" } ?: "")
         s.averageSize()?.let { lines += "Average group size ${mm(it.first)} (${mrad(it.second)})" }
         s.goalMm?.let { gl ->
-            val sizes = s.rounds.flatMap { r -> s.groups(r).groups.mapNotNull { it.metrics?.takeIf { m -> m.shots >= 2 }?.extremeSpreadMm } }
-            if (sizes.isNotEmpty()) lines += "Goal every group inside ${mm(gl)}: ${sizes.count { it <= gl }} of ${sizes.size} made it"
+            val res = s.rounds.flatMap { r -> s.groups(r).groups.mapNotNull { Goal.check(it, gl) } }.filter { it != GoalResult.UNKNOWN }
+            if (res.isNotEmpty()) lines += "Goal every group inside ${mm(gl)}: ${res.count { it == GoalResult.MADE }} of ${res.size} made it"
         }
         for (r in s.rounds.sortedBy { it.number }) {
             val extra = listOfNotNull(r.hold?.lowercase(), r.note.trim().takeIf { it.isNotEmpty() }?.let { "\u201c" + (if (it.length > 70) it.take(68) + "\u2026" else it) + "\u201d" })
@@ -52,7 +55,7 @@ object Export {
             s.groups(r).groups.forEachIndexed { i, g ->
                 val m = g.metrics ?: return@forEachIndexed
                 lines += "Round ${r.number} group ${g.loopId} (${aimName(g.aimPointNumber)}" + (r.marking.loops.getOrNull(i)?.pace?.let { ", $it" } ?: "") + "): ${g.detectedShots} shots, " +
-                    (if (m.shots >= 2) "size ${mm(m.extremeSpreadMm)}, " else "") + (m.offsetWords ?: "")
+                    (if (m.shots >= 2) "size ${if (g.missingShots > 0) "at least " else ""}${mm(m.extremeSpreadMm)}, " else "") + (m.offsetWords ?: "")
             }
         }
         s.nextFocus.trim().takeIf { it.isNotEmpty() }?.let { lines += "For next time: " + (if (it.length > 80) it.take(78) + "\u2026" else it) }
@@ -90,7 +93,7 @@ object Export {
 
     /** One row per shot, with its group's numbers repeated on each row. */
     fun csv(store: Store, sessions: List<StoredSession>): String = buildString {
-        appendLine("session,date,drill,added_by_hand,round,distance_m,gun,ammo,group,aim_point,group_shots,extreme_spread_mm,extreme_spread_mrad,mean_radius_mm,offset_x_mm,offset_y_mm,shot,x_mm,y_mm,score,pace,hold,round_note")
+        appendLine("session,date,drill,added_by_hand,round,distance_m,gun,ammo,group,aim_point,group_shots,extreme_spread_mm,extreme_spread_mrad,mean_radius_mm,offset_x_mm,offset_y_mm,shot,x_mm,y_mm,score,pace,hold,group_shots_missing,round_note")
         for (s in sessions) for (r in s.rounds.sortedBy { it.number }) {
             val out = s.groups(r)
             val byId = out.groups.associateBy { it.id }
@@ -104,7 +107,7 @@ object Export {
                     m?.let { "%.1f".format(java.util.Locale.US, it.meanRadiusMm) } ?: "",
                     m?.offsetFromAimMm?.let { "%.1f".format(java.util.Locale.US, it.x) } ?: "", m?.offsetFromAimMm?.let { "%.1f".format(java.util.Locale.US, it.y) } ?: "",
                     sh.id, "%.1f".format(java.util.Locale.US, sh.centreMm.x), "%.1f".format(java.util.Locale.US, sh.centreMm.y), sh.score.toString(),
-                    g?.id?.let { paceOf[it] } ?: "", r.hold ?: "", r.note.trim())
+                    g?.id?.let { paceOf[it] } ?: "", r.hold ?: "", g?.missingShots?.toString() ?: "", r.note.trim())
                 appendLine(cells.joinToString(",") { v -> if (v.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + v.replace("\"", "\"\"") + "\"" else v })
             }
         }

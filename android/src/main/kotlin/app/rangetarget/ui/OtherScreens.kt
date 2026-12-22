@@ -28,6 +28,7 @@ import app.rangetarget.data.PACES
 import app.rangetarget.data.StoredSession
 import app.rangetarget.data.TargetItem
 import app.rangetarget.data.kitPhoto
+import app.rangetarget.data.real
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,7 +54,8 @@ fun SizeChart(values: List<Double>, modifier: Modifier) {
 
 @Composable
 fun StatsScreen(app: RangeApp, nav: NavHostController) {
-    val sessions by app.store.sessions.collectAsState()
+    val everything by app.store.sessions.collectAsState()
+    val sessions = remember(everything) { everything.real() }
     Screen("Stats", onBack = { nav.popBackStack() }) {
         val sized = sessions.mapNotNull { s -> s.averageSize()?.let { s to it } }.reversed()
         Panel {
@@ -82,6 +84,7 @@ fun StatsScreen(app: RangeApp, nav: NavHostController) {
         Label("Sessions")
         if (sessions.isEmpty()) Muted("No sessions yet.")
         sessions.forEach { s -> SessionRow(app, s) { nav.navigate("summary/${s.id}") } }
+        if (everything.any { it.demo }) Muted("The sample session isn't counted here.")
     }
 }
 
@@ -90,7 +93,7 @@ fun StatsScreen(app: RangeApp, nav: NavHostController) {
 fun DiaryScreen(app: RangeApp, nav: NavHostController) {
     val sessions by app.store.sessions.collectAsState()
     Screen("Your notes", onBack = { nav.popBackStack() }) {
-        val withNotes = sessions.filter { s -> s.nextFocus.isNotBlank() || s.rounds.any { it.note.isNotBlank() } }
+        val withNotes = sessions.real().filter { s -> s.nextFocus.isNotBlank() || s.rounds.any { it.note.isNotBlank() } }
         Muted("What you wrote on round results and under \"For next time\", newest first. Reading them back is a good way to spot what keeps coming up.")
         if (withNotes.isEmpty()) Muted("No notes yet.")
         withNotes.forEach { s ->

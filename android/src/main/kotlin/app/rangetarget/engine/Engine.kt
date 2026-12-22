@@ -22,6 +22,7 @@ import rangetarget.core.debug.DebugSink
 import rangetarget.core.flags.Flag
 import rangetarget.core.flags.FlagCode
 import rangetarget.core.session.AimPoint
+import rangetarget.core.session.Calibre
 import rangetarget.core.session.DrawnLoop
 import rangetarget.core.session.LonePhoto
 import rangetarget.core.session.SessionAnalyzer
@@ -104,7 +105,7 @@ class Engine(private val store: Store, private val scope: CoroutineScope) {
         val a = ready(s, n - 1)
         val photo = loadPhoto(File(dir, photoName))
         val t0 = System.currentTimeMillis()
-        val r = try { a.analyzer.round(photo, photoName, n) } finally { photo.release() }
+        val r = try { a.analyzer.round(photo, photoName, n, holeMm(gunId, ammoId)) } finally { photo.release() }
         val ms = System.currentTimeMillis() - t0
         if (r.alignment == null) {
             dropActive(a)
@@ -122,13 +123,17 @@ class Engine(private val store: Store, private val scope: CoroutineScope) {
         store.update(sessionId) { it.copy(rounds = it.rounds.filter { x -> x.number < n } + round) }
     }
 
+    /** Hole size from the calibre of the ammo or gun, if one is set and known. */
+    private fun holeMm(gunId: String?, ammoId: String?): Double? =
+        Calibre.holeDiameterMm(store.ammo(ammoId)?.calibre) ?: Calibre.holeDiameterMm(store.gun(gunId)?.calibre)
+
     /** A lone photo from the gallery (Markup, "from device"): every hole is a candidate. */
     suspend fun lone(sessionId: String) = lock.withLock {
         val s = store.session(sessionId) ?: throw ShooterMessage("Session not found")
         val dir = store.sessionDir(sessionId)
         val photo = loadPhoto(File(dir, "r01.jpg"))
         val t0 = System.currentTimeMillis()
-        val r = try { LonePhoto.read(photo) } finally { photo.release() }
+        val r = try { LonePhoto.read(photo, holeMm(s.gunId, s.ammoId) ?: 9.0) } finally { photo.release() }
             ?: throw ShooterMessage("Couldn't find an ISSF precision card in this photo. The whole card needs to be in the picture.")
         val ms = System.currentTimeMillis() - t0
         writeJpeg(r.view, File(dir, "v01.jpg")); r.view.release()
@@ -149,7 +154,7 @@ class Engine(private val store: Store, private val scope: CoroutineScope) {
         for (k in 1..rounds) {
             val r = s.round(k) ?: throw ShooterMessage("Round $k's photo is missing, so the next round can't be compared with it")
             val p = loadPhoto(File(dir, r.photo))
-            try { a.analyzer.round(p, r.photo, k) } finally { p.release() }
+            try { a.analyzer.round(p, r.photo, k, holeMm(r.gunId, r.ammoId)) } finally { p.release() }
         }
         a.views.values.forEach { it.release() }; a.views.clear()
         a.roundsFed = rounds

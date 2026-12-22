@@ -134,14 +134,16 @@ class SessionAnalyzer(
         return BaselineReading(name, summary(fit), aims, existing, flags, quality).also { baselineReading = it }
     }
 
-    fun round(photo: Mat, name: String, roundNumber: Int): RoundResult {
+    /** [holeDiameterMm] is the bullet hole's size if the calibre is known (the plan's is used if it says). */
+    fun round(photo: Mat, name: String, roundNumber: Int, holeDiameterMm: Double? = null): RoundResult {
         val (up, turned) = upright(photo)
-        try { return roundUpright(up, name, roundNumber, turned) } finally { dropFound(); if (up !== photo) up.release() }
+        try { return roundUpright(up, name, roundNumber, turned, holeDiameterMm) } finally { dropFound(); if (up !== photo) up.release() }
     }
 
-    private fun roundUpright(photo: Mat, name: String, roundNumber: Int, turned: Flag?): RoundResult {
+    private fun roundUpright(photo: Mat, name: String, roundNumber: Int, turned: Flag?, knownHoleMm: Double?): RoundResult {
         val tag = "r%02d".format(roundNumber)
         val rp = plan?.round(roundNumber)
+        val known = rp?.holeDiameterMm ?: knownHoleMm
         val distance = rp?.distanceM ?: RoundPlan.DEFAULT_DISTANCE_M
         val flags = ArrayList<Flag>(listOfNotNull(turned))
         if (rp == null) flags += Flag(FlagCode.NO_PLAN, "No plan for this round: distance taken as %.0f m and shot counts not checked".format(distance))
@@ -149,7 +151,7 @@ class SessionAnalyzer(
         val fit = if (z != null) findCard(photo, tag) else null
         if (fit == null || z == null || pg == null || pl == null || ref == null || old == null) {
             flags += Flag(FlagCode.CARD_NOT_FOUND, "Couldn't find the card in this photo (or there's no usable baseline). The next photo will be compared with the last good one, so its holes count as one combined round.")
-            return RoundResult(roundNumber, name, distance, rp?.holeDiameterMm ?: 0.0, "unknown", fit?.let { summary(it) }, null, emptyList(), emptyList(), emptyList(), flags)
+            return RoundResult(roundNumber, name, distance, known ?: 0.0, "unknown", fit?.let { summary(it) }, null, emptyList(), emptyList(), emptyList(), flags)
                 .also { rounds += it }
         }
         flags += fit.flags
@@ -167,7 +169,7 @@ class SessionAnalyzer(
         val view = al.view
         val norm = Lighting.normalise(view.image, z, ref)
         val lab = LabView.of(norm)
-        val smallest = rp?.holeDiameterMm ?: 5.6
+        val smallest = known ?: 5.6
         val shown = ChangeDetector.shownMask(view.image, box.pxPerMm)
         val usable = Mat(); Core.bitwise_and(shown, prevShown ?: shown, usable)
         // The paper edge can move between photos (the card shifts or bends on the frame),
@@ -184,10 +186,16 @@ class SessionAnalyzer(
         val changes = ChangeDetector.detect(labPrev, labCur, z, usable, smallest)
         val offCard = Mat(); Core.bitwise_and(usable, z.paper, offCard); Core.bitwise_not(offCard, offCard)
         usable.release()
+        // In a round of tight groups the "single" holes measured can be merged pairs; the
+        // calibre says how big a single hole can be. Too small a size makes one hole look
+        // like two, so the calibre also gives the least it can be.
         val measured = HoleFitter.measureVisibleDiameterMm(changes.holes, old, box)
-        val visible = measured ?: rp?.holeDiameterMm?.plus(RIM_MM) ?: 10.0
+            ?.takeIf { known == null || it <= known + MAX_RIM_MM }
+            ?.let { if (known == null) it else maxOf(it, known * MIN_VISIBLE) }
+        val visible = measured ?: known?.plus(RIM_MM) ?: 10.0
         val (holeD, holeSource) = when {
             rp?.holeDiameterMm != null -> rp.holeDiameterMm to "plan"
+            known != null -> known to "calibre"
             measured != null -> (measured - RIM_MM) to "measured from this round's clean holes"
             else -> 9.0 to "assumed (no plan, too few clean holes to measure)"
         }
@@ -365,6 +373,10 @@ class SessionAnalyzer(
 
         /** A hole shows about this much bigger than the bullet in a photo (torn, greyish rim). */
         const val RIM_MM = 1.0
+        /** A measured hole more than this much bigger than the bullet isn't a single hole. */
+        const val MAX_RIM_MM = 1.75
+        /** A hole shows at least this share of the bullet's width (paper springs back). */
+        const val MIN_VISIBLE = 0.85
         /** Smallest blur difference (as extra blur, pixels of the flattened view) worth matching. */
         const val MATCH_MIN_PX = 0.5
     }

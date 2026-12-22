@@ -5,6 +5,7 @@ import rangetarget.core.flags.Flag
 import rangetarget.core.geometry.PointMm
 import rangetarget.core.session.AimPoint
 import rangetarget.core.session.DrawnGroups
+import rangetarget.core.session.missingShots
 import rangetarget.core.session.DrawnLoop
 import rangetarget.core.session.ShotReading
 
@@ -58,8 +59,11 @@ data class TargetItem(
     val photo: String? = null,
 )
 
+/** The shooter's own sessions: the built-in sample isn't their shooting, so statistics leave it out. */
+fun List<StoredSession>.real(): List<StoredSession> = filterNot { it.demo }
+
 /** The most recent session with a "for next time" note, if any. */
-fun List<StoredSession>.lastFocus(): StoredSession? = filter { it.nextFocus.isNotBlank() }.maxByOrNull { it.createdAt }
+fun List<StoredSession>.lastFocus(): StoredSession? = real().filter { it.nextFocus.isNotBlank() }.maxByOrNull { it.createdAt }
 
 /** The photo of any kit item, or null. */
 val Any.kitPhoto: String? get() = when (this) { is Gun -> photo; is Ammo -> photo; is TargetItem -> photo; else -> null }
@@ -147,6 +151,12 @@ data class StoredSession(
     /** Groups for a round, measured from its loops. */
     fun groups(r: StoredRound): DrawnGroups.Output =
         DrawnGroups.measure(r.number, r.effectiveShots(), r.marking.loops, aims, r.distanceM, shotsPerGroup)
+
+    /** Aim point numbers that saved groups refer to, in every round but [except]. */
+    fun aimsInUse(except: Int? = null): Set<Int> = rounds.filter { it.number != except }.flatMap { r -> r.marking.loops.mapNotNull { it.aimPointNumber } }.toSet()
+
+    /** Groups measured with shots missing, whose real size can be bigger than shown. */
+    fun incompleteGroups(): Int = rounds.sumOf { r -> groups(r).groups.count { (it.metrics?.shots ?: 0) >= 2 && it.missingShots > 0 } }
 
     /** Average group size across the session (extreme spread of groups with 2+ shots), mm and mrad. */
     fun averageSize(): Pair<Double, Double>? {

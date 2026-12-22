@@ -1,4 +1,4 @@
-# Range Target Analysis App — Spec v0.5.0
+# Range Target Analysis App — Spec v0.5.1
 
 Updated 2026-11-24
 
@@ -156,6 +156,8 @@ Rule: never guess silently. Anything ambiguous is flagged for a tap.
 | Holes disappear (patched) | Treated as normal; the patched area is removed from the active state. |
 | Card moved between photos | Realigned via rings and code; fails clearly if the card can't be found. |
 | Heavy overlap (e.g. 50+ shots on one sticker) | Group outline and centre only; individual shots marked unreliable. Recommend 5–10 shots per group. |
+| Merged holes away from old holes (tight group) | The circles for a merged hole are placed together, not one at a time. The calibre typed for the ammo or gun says how big one hole can be. When it can't tell, it counts fewer holes rather than inventing one. |
+| Fewer shots found than fired | The group is marked **incomplete**, its size reads "at least", and it is left out of personal bests, usual size and trends. It can miss a goal but not make it. The shooter can add the missed hole, or say fewer shots were fired. |
 | Glare or poor lighting | Warn and suggest retaking the photo. |
 
 ## Data model
@@ -233,6 +235,10 @@ Agreed with the owner on 2026-11-21 from a clickable mock-up and the owner's own
 **Personal bests and where groups land by gun** (View stats). The smallest group for each distance and shot count shot at least twice, with its date. For each gun with 3+ aimed groups, where its groups land on average from the aim point, with a question (sights or hold?) rather than a verdict. Once a gun has 3+ aimed groups in other sessions, each group's result with that gun also says where the gun usually lands and where this group is from that usual spot, to help tell a club gun's sights apart from the shooter's own aim.
 
 **Goal** (quick plan, optional): "every group inside N mm". The plan screen shows the shooter's usual group size at the chosen distance to help pick it. Each group's result says whether it made the goal (or by how much it missed); the session summary shows how many groups made it. Round rows on the summary also show the score of groups shot at the card centre (Precision series).
+
+**Aim points keep their numbers.** Removing an aim point never renumbers the others, and one that groups in other rounds use can't be removed.
+
+**The sample session** is only for looking around: it is left out of stats, patterns, comparisons, personal bests and the notes page.
 
 **Through the session** (session summary): with 3+ rounds, if the last rounds' groups (as angles) are over 25% bigger or smaller than the first rounds', a plain note says so with a question. **Home** lists the three most recent sessions.
 
@@ -314,3 +320,4 @@ Agreed with the owner on 2026-11-21 from a clickable mock-up and the owner's own
 - v0.2 (2026-11-21): numbered aim points (red printed stickers or hand-drawn circles) added; handwriting allowed only for confirmed aim-point numbers; red removed from the loop palette; sticker sizes set for 12 m; build order changed to synthetic-first.
 - v0.1 (2026-11-21): first draft.
 - v0.5.0 (2026-12-01): second open-brief round (owner's request), on a fresh branch. Pulled forward from "deferred past v1": pace and hold labels with a Pace drill and comparisons, where groups land by gun, decimal scores and MOA. New: personal bests, an optional group-size goal, the round score on the session summary, restore from backup, compare two sessions, photos taken with the phone on its side turned upright automatically (from the printed ring numbers; works on the real photo, which needed a manual turn before), kit photos (listed for v1 but missing until now), a "for next time" note shown on Home and the next plan, each group compared with where that gun usually lands, round details changeable after the photo, a notes page collecting every round note and "for next time" line, and fewer false holes where the paper edge moves between photos (blobs touching the edge of the compared area that are thin strips or run along it are not holes; hurried-photo false holes 334 → 211 over 4 sessions, no holes lost; `docs/v0.5/validation_summary.json`). Correction: since the ring-number anchors in v0.4.0, the realistic 95th-percentile position error is 2.0005 mm against the 2.0 mm target, strictly a miss by 0.0005 mm; v0.4.0 rounded it and called the target met. The other three targets are met with margin.
+- v0.5.1 (2026-12-22): fixes from a review of v0.5. Holes with a pure-black middle no longer vanish (only black joined to the edge of the flattened view counts as off the photo). Merged holes in tight groups are separated better, using the calibre. Incomplete groups are marked and can't make a goal or a personal best. Removing an aim point no longer moves saved groups; re-added holes stay in their group. The "through the session" note needs a change clearer than chance (under 5% false notes in simulation). Notes save on leaving the screen; the sample session is out of the stats; a round's gun set to "Not set" stays unset. CSV: new column `group_shots_missing`. Numbers in `docs/v0.5.1/validation_summary.json`.

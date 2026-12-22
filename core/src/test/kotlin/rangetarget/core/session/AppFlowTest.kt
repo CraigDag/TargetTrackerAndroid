@@ -63,10 +63,21 @@ class AppFlowTest {
 
     @Test
     fun `session observation notices groups growing or shrinking, and stays quiet otherwise`() {
-        assertEquals(null, Observations.session(listOf(2.0, 2.1)))
-        assertEquals(null, Observations.session(listOf(2.0, 2.2, 2.1, 2.0)))
-        assertTrue(Observations.session(listOf(1.5, 1.6, 2.4, 2.5))!!.startsWith("Groups grew"))
-        assertTrue(Observations.session(listOf(3.0, 2.0, 1.8))!!.startsWith("Groups got smaller"))
+        assertEquals(null, Observations.session(listOf(listOf(2.0, 2.1, 1.9), listOf(3.9, 4.1, 4.0))), "two rounds")
+        assertEquals(null, Observations.session(listOf(listOf(2.0), listOf(2.5), listOf(3.4))), "one group a round")
+        assertEquals(null, Observations.session(listOf(listOf(2.0, 2.6, 1.7, 2.2), listOf(2.0), listOf(2.9, 2.2, 2.6, 2.7))), "a difference chance often makes")
+        assertTrue(Observations.session(listOf(listOf(1.5, 1.6, 1.4, 1.5), listOf(2.0), listOf(2.9, 3.1, 3.0, 2.8)))!!.startsWith("Groups grew"))
+        assertTrue(Observations.session(listOf(listOf(3.0, 3.2, 2.9, 3.1), listOf(2.0), listOf(1.5, 1.6, 1.4, 1.5)))!!.startsWith("Groups got smaller"))
+    }
+
+    @Test
+    fun `the session note stays quiet when nothing really changed`() {
+        val rnd = java.util.Random(7)
+        fun size(): Double { val p = List(5) { PointMm(rnd.nextGaussian(), rnd.nextGaussian()) }; return p.maxOf { a -> p.maxOf { b -> (a - b).radius } } }
+        for ((rounds, groups) in listOf(3 to 4, 4 to 2, 6 to 1, 5 to 4)) {
+            val shown = (1..2000).count { Observations.session(List(rounds) { List(groups) { size() } }) != null }
+            assertTrue(shown < 2000 * 0.05, "$rounds rounds of $groups: note shown $shown times in 2000")
+        }
     }
 
     @Test

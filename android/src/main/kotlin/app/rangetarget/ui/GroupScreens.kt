@@ -26,6 +26,7 @@ import app.rangetarget.data.PACES
 import app.rangetarget.data.Marking
 import app.rangetarget.data.StoredRound
 import app.rangetarget.data.StoredSession
+import app.rangetarget.data.real
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,7 +35,10 @@ import rangetarget.core.geometry.CardGeometry
 import rangetarget.core.geometry.PointMm
 import rangetarget.core.session.DrawnGroups
 import rangetarget.core.session.DrawnLoop
+import rangetarget.core.session.Goal
+import rangetarget.core.session.GoalResult
 import rangetarget.core.session.GroupReading
+import rangetarget.core.session.missingShots
 import rangetarget.core.session.Metrics
 import rangetarget.core.session.Observations
 import rangetarget.core.session.Patterns
@@ -58,8 +62,7 @@ fun CircleScreen(app: RangeApp, nav: NavHostController, sid: String, n: Int, fro
     val colourOf = out.groups.associate { g -> g.id to hexColour(g.colourRgb) }
     // Groups short of holes: where the missing shot may be hidden (an older hole, or a big hole that may be two).
     val hintsFor = out.groups.mapIndexedNotNull { i, g ->
-        val want = g.expectedShots ?: return@mapIndexedNotNull null
-        if (g.detectedShots >= want) return@mapIndexedNotNull null
+        if (g.missingShots == 0) return@mapIndexedNotNull null
         val inside = r.hints.filter { h -> DrawnGroups.inside(h.centreMm, marking.loops[i].outlineMm) &&
             marking.addedShots.none { (it.centreMm - h.centreMm).radius < 4 } }
         Triple(i, g, inside)
@@ -101,7 +104,14 @@ fun CircleScreen(app: RangeApp, nav: NavHostController, sid: String, n: Int, fro
             onTap = { p ->
                 when (tool) {
                     Tool.CIRCLE -> note = "Draw a loop round each group with one finger. Use two fingers to zoom."
-                    Tool.AIM -> app.store.update(sid) { it.copy(aims = toggleAim(it.aims, p)) }
+                    Tool.AIM -> {
+                        val hit = DrawnGroups.aimAt(s.aims, p)
+                        if (hit != null && hit.number in s.aimsInUse(except = n)) note = "Aim point ${hit.number} has groups in another round, so it stays."
+                        else {
+                            app.store.update(sid) { it.copy(aims = DrawnGroups.toggleAim(it.aims, p, it.aimsInUse() + marking.loops.mapNotNull { l -> l.aimPointNumber })) }
+                            if (hit != null) marking = marking.copy(loops = marking.loops.map { l -> if (l.aimPointNumber == hit.number) l.copy(aimPointNumber = null) else l })
+                        }
+                    }
                     Tool.REMOVE -> {
                         val hit = r.effectiveShots(marking).minByOrNull { (it.centreMm - p).radius }?.takeIf { (it.centreMm - p).radius < 8 }
                         if (hit == null) note = "No hole there. Tap right on a red or coloured ring."
@@ -112,7 +122,7 @@ fun CircleScreen(app: RangeApp, nav: NavHostController, sid: String, n: Int, fro
                         // A tap on a dashed ring puts the shot at that hole's middle.
                         val at = shownHints.map { it.centreMm }.minByOrNull { (it - p).radius }?.takeIf { (it - p).radius < 6 } ?: p
                         val d = r.shots.firstOrNull()?.diameterMm ?: 9.0
-                        val id = "r%da%02d".format(n, marking.addedShots.size + 1 + marking.removedShotIds.size)
+                        val id = DrawnGroups.addedShotId(n, marking.addedShots)
                         marking = marking.copy(addedShots = marking.addedShots + ShotReading(id, n, null, at, null, d,
                             CardGeometry.scoreByEdge(at, d), ShotSource.CLEAN, 1.0, emptyList()))
                     }
@@ -136,14 +146,25 @@ fun CircleScreen(app: RangeApp, nav: NavHostController, sid: String, n: Int, fro
         }, onAim = { a ->
             marking = marking.copy(loops = marking.loops.mapIndexed { j, l -> if (j == i) l.copy(aimPointNumber = a) else l })
         }, onDelete = { marking = marking.copy(loops = marking.loops.filterIndexed { j, _ -> j != i }) }) }
+        marking.loops.forEachIndexed { i, l ->
+            l.firedShots?.let { k ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Muted("Group ${i + 1}: you said you fired $k.") }
+                    TextButton({ marking = marking.copy(loops = marking.loops.mapIndexed { j, x -> if (j == i) x.copy(firedShots = null) else x }) }) { Text("Undo") }
+                }
+            }
+        }
         hintsFor.forEach { (i, g, inside) ->
             val older = inside.count { it.kind == "older" }; val big = inside.count { it.kind == "big" }
-            Muted("Group ${i + 1} has ${g.detectedShots} of ${g.expectedShots} shots. " + when {
+            Muted("Group ${i + 1} has ${g.detectedShots} of ${g.firedShots} shots. " + when {
                 inside.isEmpty() -> "The missing shot may have missed the card, or landed outside the loop."
                 else -> "A shot can go through an older hole and leave no new mark. The dashed yellow rings inside the loop are " +
                     listOfNotNull(older.takeIf { it > 0 }?.let { "older holes" }, big.takeIf { it > 0 }?.let { "holes big enough to be two shots" }).joinToString(" and ") +
                     ". If you remember where it went, pick \"Add missed hole\" and tap the ring."
-            })
+            } + " Until then its size shows as \"at least\", and it doesn't count for goals or personal bests.")
+            if (g.detectedShots > 0) TextButton({
+                marking = marking.copy(loops = marking.loops.mapIndexed { j, l -> if (j == i) l.copy(firedShots = g.detectedShots) else l })
+            }) { Text("I only fired ${g.detectedShots} in group ${i + 1}") }
         }
         FlagList(r.flags)
         if (from != "session" && r.original != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -211,12 +232,17 @@ fun GroupResult(g: GroupReading, pace: String? = null, decimalOf: List<ShotReadi
         }
         if (m == null || m.shots < 2) { Muted(if (m == null) "No holes in this loop." else "One hole: nothing to measure yet."); return@Panel }
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Big(mm(m.extremeSpreadMm))
+            Big((if (g.missingShots > 0) "At least " else "") + mm(m.extremeSpreadMm))
             Muted("group size · ${mrad(m.extremeSpreadMrad)} at ${metres(m.distanceM)}")
         }
+        if (g.missingShots > 0) Text("Incomplete: ${g.detectedShots} of ${g.firedShots} shots found. The real group can be bigger. Add the missed hole with the pencil at the top if you know where it went.",
+            fontSize = 14.sp, color = MaterialTheme.colorScheme.tertiary)
         goalMm?.let { gl ->
-            if (m.extremeSpreadMm <= gl) Text("Inside your ${mm(gl)} goal", color = Good, fontWeight = FontWeight.SemiBold)
-            else Text("${mm(m.extremeSpreadMm - gl)} over your ${mm(gl)} goal", color = MaterialTheme.colorScheme.tertiary)
+            when (Goal.check(g, gl)) {
+                GoalResult.MADE -> Text("Inside your ${mm(gl)} goal", color = Good, fontWeight = FontWeight.SemiBold)
+                GoalResult.UNKNOWN -> Muted("Inside your ${mm(gl)} goal so far, but not counted with shots missing.")
+                else -> Text("${mm(m.extremeSpreadMm - gl)} over your ${mm(gl)} goal", color = MaterialTheme.colorScheme.tertiary)
+            }
         }
         Muted("Average distance from the group's middle: ${mm(m.meanRadiusMm)}. Wide ${mm(m.horizontalSpreadMm)}, tall ${mm(m.verticalSpreadMm)}.")
         m.offsetWords?.let { Text("Group middle: $it of the aim point", color = if (it == "on the aim point") Good else MaterialTheme.colorScheme.onSurface) }
@@ -230,7 +256,7 @@ fun GroupResult(g: GroupReading, pace: String? = null, decimalOf: List<ShotReadi
             val dec = decimalOf?.sumOf { CardGeometry.decimalScore(it.centreMm, it.diameterMm) }
             Text("Score ${m.totalScore} (whole rings, card score at ${metres(m.distanceM)})" + (dec?.let { " · decimal %.1f".format(it) } ?: ""))
         }
-        g.flags.filter { it.code != FlagCode.LOOP_WITHOUT_AIM_POINT }.forEach { Text("• " + it.reason, fontSize = 13.sp, color = MaterialTheme.colorScheme.tertiary) }
+        g.flags.filter { it.code != FlagCode.LOOP_WITHOUT_AIM_POINT && it.code != FlagCode.FEWER_HOLES_THAN_FIRED }.forEach { Text("• " + it.reason, fontSize = 13.sp, color = MaterialTheme.colorScheme.tertiary) }
     }
 }
 
@@ -268,10 +294,10 @@ fun ResultsScreen(app: RangeApp, nav: NavHostController, sid: String, n: Int, fr
             Muted("You set the pace; the app never times shots. What changes in your shooting as the pace goes up?")
         }
         val decimals = app.store.settings.collectAsState().value.decimalScores
-        val gun = r.gunId ?: s.gunId
+        val gun = r.gunId
         val usual = remember(sessions, gun, r.distanceM) {
             gun?.let { id ->
-                val p = Patterns(sessions.filter { it.id != sid }.flatMap { kitGroups(it) }.filter { it.gunId == id }.map { it.group }, r.distanceM)
+                val p = Patterns(sessions.real().filter { it.id != sid }.flatMap { kitGroups(it) }.filter { it.gunId == id }.map { it.group }, r.distanceM)
                 p.averageOffset?.takeIf { p.middlesFromAim.size >= 3 }?.let { it to p.middlesFromAim.size }
             }
         }
@@ -315,19 +341,23 @@ fun SummaryScreen(app: RangeApp, nav: NavHostController, sid: String) {
         Muted(listOfNotNull(dateText(s.createdAt), metres(s.distanceM), app.store.gun(s.gunId)?.name, app.store.ammo(s.ammoId)?.name).joinToString(" · "))
         if (sharing) Muted("Preparing the picture and spreadsheet…")
         s.averageSize()?.let { (a, b) ->
-            Panel { Label("Average group size"); Big(mm(a)); Muted("${mrad(b)} · from ${s.rounds.sumOf { r -> s.groups(r).groups.count { (it.metrics?.shots ?: 0) >= 2 } }} groups") }
+            Panel { Label("Average group size"); Big(mm(a)); Muted("${mrad(b)} · from ${s.rounds.sumOf { r -> s.groups(r).groups.count { (it.metrics?.shots ?: 0) >= 2 } }} groups")
+                s.incompleteGroups().takeIf { it > 0 }?.let { k -> Muted("$k of them ${if (k == 1) "has" else "have"} shots missing, so the real average can be bigger.") } }
         }
         s.goalMm?.let { gl ->
-            val sizes = s.rounds.flatMap { r -> s.groups(r).groups.mapNotNull { it.metrics?.takeIf { m -> m.shots >= 2 }?.extremeSpreadMm } }
-            if (sizes.isNotEmpty()) Panel {
+            val all = s.rounds.flatMap { r -> s.groups(r).groups }.filter { Goal.check(it, gl) != null }
+            val (unknown, known) = all.partition { Goal.check(it, gl) == GoalResult.UNKNOWN }
+            val sizes = known.mapNotNull { it.metrics?.extremeSpreadMm }
+            if (all.isNotEmpty()) Panel {
                 Label("Goal: every group inside ${mm(gl)}")
                 Big("${sizes.count { it <= gl }} of ${sizes.size}")
-                Muted("groups made it. " + if (sizes.all { it <= gl }) "Time for a tighter goal?" else "Closest miss: ${mm(sizes.filter { it > gl }.min() - gl)} over.")
+                Muted("groups made it. " + if (sizes.isEmpty()) "" else if (sizes.all { it <= gl }) "Time for a tighter goal?" else "Closest miss: ${mm(sizes.filter { it > gl }.min() - gl)} over.")
+                if (unknown.isNotEmpty()) Muted("${unknown.size} group${if (unknown.size == 1) "" else "s"} not counted, because shots are missing.")
             }
         }
         // Did groups grow or shrink through the session? Per round, average size as an angle.
-        Observations.session(s.rounds.sortedBy { it.number }.mapNotNull { r ->
-            s.groups(r).groups.mapNotNull { it.metrics?.takeIf { m -> m.shots >= 2 }?.extremeSpreadMrad }.takeIf { it.isNotEmpty() }?.average()
+        Observations.session(s.rounds.sortedBy { it.number }.map { r ->
+            s.groups(r).groups.filter { it.missingShots == 0 }.mapNotNull { it.metrics?.takeIf { m -> m.shots >= 3 }?.extremeSpreadMrad }
         })?.let { Panel { Label("Through the session"); Text(it) } }
         if (s.rounds.isNotEmpty()) OutlinedButton({ nav.navigate("patterns?sid=$sid") }, Modifier.fillMaxWidth()) { Text("Patterns in this session") }
         if (s.rounds.isEmpty()) Muted("No rounds yet.")
@@ -394,15 +424,30 @@ private fun RoundDetails(app: RangeApp, s: StoredSession, r: StoredRound) {
     )
 }
 
+/**
+ * Text that is saved into session [sid] a moment after typing stops, and at once when the
+ * screen goes away, so the last words typed are never lost.
+ */
+@Composable
+private fun rememberSavedText(app: RangeApp, sid: String, key: String, start: String, change: (StoredSession, String) -> StoredSession): MutableState<String> {
+    val text = remember(key) { mutableStateOf(start) }
+    val saved = remember(key) { mutableStateOf(start) }
+    val latest by rememberUpdatedState(change)
+    fun save() {
+        val t = text.value
+        if (t == saved.value || app.store.session(sid) == null) return
+        app.store.update(sid) { latest(it, t) }
+        saved.value = t
+    }
+    LaunchedEffect(key, text.value) { kotlinx.coroutines.delay(700); save() }
+    DisposableEffect(key) { onDispose { save() } }
+    return text
+}
+
 /** The shooter's own plan for next time, saved as they type and shown on Home and the next plan. */
 @Composable
 private fun NextFocus(app: RangeApp, s: StoredSession) {
-    var text by remember(s.id) { mutableStateOf(s.nextFocus) }
-    LaunchedEffect(text) {
-        if (text == s.nextFocus) return@LaunchedEffect
-        kotlinx.coroutines.delay(700)
-        app.store.update(s.id) { it.copy(nextFocus = text) }
-    }
+    var text by rememberSavedText(app, s.id, s.id, s.nextFocus) { ss, t -> ss.copy(nextFocus = t) }
     Panel {
         Label("For next time")
         OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 2,
@@ -414,11 +459,8 @@ private fun NextFocus(app: RangeApp, s: StoredSession) {
 /** The shooter's own note on a round, saved as they type. */
 @Composable
 private fun RoundNote(app: RangeApp, sid: String, r: StoredRound) {
-    var text by remember(sid, r.number) { mutableStateOf(r.note) }
-    LaunchedEffect(text) {
-        if (text == r.note) return@LaunchedEffect
-        kotlinx.coroutines.delay(700)
-        app.store.update(sid) { ss -> ss.copy(rounds = ss.rounds.map { x -> if (x.number != r.number) x else x.copy(note = text) }) }
+    var text by rememberSavedText(app, sid, "$sid/${r.number}", r.note) { ss, t ->
+        ss.copy(rounds = ss.rounds.map { x -> if (x.number != r.number) x else x.copy(note = t) })
     }
     Panel {
         Label("Your notes")

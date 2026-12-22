@@ -25,8 +25,11 @@ import app.rangetarget.data.HOLDS
 import app.rangetarget.data.Demo
 import app.rangetarget.data.StoredSession
 import app.rangetarget.data.lastFocus
+import app.rangetarget.data.real
 import rangetarget.core.flags.Flag
 import rangetarget.core.flags.FlagCode
+import rangetarget.core.session.DrawnGroups
+import rangetarget.core.session.missingShots
 import java.io.File
 
 // ---------------------------------------------------------------- plan
@@ -78,7 +81,7 @@ fun PlanScreen(app: RangeApp, nav: NavHostController) {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
         // A realistic goal starts from what the shooter does now at this distance.
         val usual = remember(sessions, distance) {
-            sessions.flatMap { s -> s.rounds.filter { kotlin.math.abs(it.distanceM - distance) < 0.5 }.flatMap { r -> s.groups(r).groups.mapNotNull { it.metrics?.takeIf { m -> m.shots >= 3 }?.extremeSpreadMm } } }
+            sessions.real().flatMap { s -> s.rounds.filter { kotlin.math.abs(it.distanceM - distance) < 0.5 }.flatMap { r -> s.groups(r).groups.filter { it.missingShots == 0 }.mapNotNull { it.metrics?.takeIf { m -> m.shots >= 3 }?.extremeSpreadMm } } }
         }
         Muted(if (usual.size >= 3) "Your groups at ${metres(distance)} are usually about ${mm(usual.sorted()[usual.size / 2])} (middle of ${usual.size}). A goal a little under that gives you something to work on."
             else "A goal gives each group something to aim for. Results show which groups made it.")
@@ -212,21 +215,13 @@ fun CardCheckScreen(app: RangeApp, nav: NavHostController, sid: String) {
         MainButton("Start round 1") { nav.navigate("round/$sid/1") }
     }) {
         CardCanvas(File(dir, s.baselineView ?: "v00.jpg"), s.aims, emptyList(), emptyList(),
-            onTap = { p -> app.store.update(sid) { it.copy(aims = toggleAim(it.aims, p)) } })
+            onTap = { p -> app.store.update(sid) { it.copy(aims = DrawnGroups.toggleAim(it.aims, p, it.aimsInUse())) } })
         val n = s.aims.count { it.number > 0 }
         Text(if (n == 0) "Card found. No aim points yet." else "Card found, with $n aim point${if (n == 1) "" else "s"}.", fontWeight = FontWeight.SemiBold)
         Muted("The card centre is always an aim point. Tap the card where you'll aim to add one; tap one to remove it. They're numbered in the order you add them, so shoot your groups in that order.")
         PhotoAdvice(s.baselineFlags) { if (!nav.popBackStack()) nav.navigate("baseline/$sid") }
         FlagList(s.baselineFlags)
     }
-}
-
-/** Tap near an aim point (not the centre) to remove it, elsewhere to add the next number. */
-fun toggleAim(aims: List<rangetarget.core.session.AimPoint>, p: rangetarget.core.geometry.PointMm): List<rangetarget.core.session.AimPoint> {
-    val hit = aims.filter { it.number > 0 }.minByOrNull { (it.centreMm - p).radius }?.takeIf { (it.centreMm - p).radius < 15.0 }
-    val others = if (hit != null) aims.filter { it !== hit } else aims + rangetarget.core.session.AimPoint((aims.maxOfOrNull { it.number } ?: 0) + 1, p, "tapped")
-    var k = 0
-    return others.sortedBy { it.number }.map { if (it.number == 0) it else it.copy(number = ++k) }
 }
 
 @Composable
@@ -237,8 +232,8 @@ fun RoundPhotoScreen(app: RangeApp, nav: NavHostController, sid: String, n: Int)
     val prev = s.rounds.filter { it.number < n }.maxByOrNull { it.number }
     // The sample session's second round was shot at 25 m.
     var distance by remember { mutableStateOf(if (s.demo && n == 2) 25.0 else prev?.distanceM ?: s.distanceM) }
-    var gunId by remember { mutableStateOf(prev?.gunId ?: s.gunId) }
-    var ammoId by remember { mutableStateOf(prev?.ammoId ?: s.ammoId) }
+    var gunId by remember { mutableStateOf(if (prev != null) prev.gunId else s.gunId) }
+    var ammoId by remember { mutableStateOf(if (prev != null) prev.ammoId else s.ammoId) }
     var hold by remember { mutableStateOf(prev?.hold) }
     val aims = s.aims.count { it.number > 0 }
     Screen("Round $n", onBack = { nav.popBackStack() }, bottom = if (n > 1) ({
