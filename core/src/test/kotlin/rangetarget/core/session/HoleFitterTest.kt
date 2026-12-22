@@ -85,4 +85,21 @@ class HoleFitterTest {
         assertEquals(1, fitter.holes().size)
         assertTrue(near(fitter.holes(), PointMm(3.5, 0.0), 2.0), "${fitter.holes()}")
     }
+
+    @Test
+    fun `a tight group of five that runs together gives five holes`() {
+        val shots = listOf(PointMm(0.0, 0.0), PointMm(7.5, 1.0), PointMm(3.5, 7.0), PointMm(-4.0, 6.5), PointMm(11.0, 8.0))
+        val holes = blank(); draw(holes, *shots.toTypedArray())
+        val found = HoleFitter(holes, blank(), blank(), box, d).fitAll()
+        assertEquals(5, found.size, "$found")
+        for (s in shots) assertTrue(near(found, s, 1.5), "$s in $found")
+    }
+
+    @Test
+    fun `one ragged hole, a bit too big and not quite round, stays one hole`() {
+        val holes = blank()
+        Imgproc.ellipse(holes, box.toPx(PointMm(0.0, 0.0)), org.opencv.core.Size(1.25 * d / 2 * box.pxPerMm, 1.1 * d / 2 * box.pxPerMm), 20.0, 0.0, 360.0, Scalar(255.0), -1)
+        val found = HoleFitter(holes, blank(), blank(), box, d).fitAll()
+        assertEquals(1, found.size, "$found")
+    }
 }

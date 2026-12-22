@@ -82,6 +82,19 @@ object CardGeometry {
     fun scoreByEdge(centre: PointMm, holeDiameterMm: Double): Int =
         ringAt(maxOf(0.0, centre.radius - holeDiameterMm / 2))
 
+    /**
+     * Score in tenths, as in decimal scoring: the ring by the hole's inner edge,
+     * plus how far in it reaches through that ring's band. The 10 ring runs 10.0
+     * to 10.9; a hole outside the 1 ring scores 0.0. Shown as a guide only.
+     */
+    fun decimalScore(centre: PointMm, holeDiameterMm: Double): Double {
+        val edge = maxOf(0.0, centre.radius - holeDiameterMm / 2)
+        val band = RING_DIAMETER_STEP_MM / 2
+        val v = 11.0 - edge / band
+        if (v < 1.0) return 0.0
+        return minOf(10.9, Math.floor(v * 10 + 1e-9) / 10)
+    }
+
     fun isInBlack(point: PointMm): Boolean = point.radius <= blackRadiusMm
 
     /** The same constants as plain data, for export to the Python tools. */

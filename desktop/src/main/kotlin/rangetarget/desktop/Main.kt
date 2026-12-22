@@ -21,7 +21,8 @@ Commands:
   card <photo> [--rotate R] [--out DIR]
                                Find the card, flatten it to a top-down mm view and
                                find the holes. Writes numbered debug images, card.json
-                               and holes.csv to DIR (default out/phase1/).
+                               and holes.csv to DIR (default out/phase1/). Without
+                               --rotate, the card's printed numbers decide which way up.
   session <folder> [--plan FILE] [--out DIR] [--no-truth]
                                Run the whole pipeline on a session folder
                                (baseline.jpg, round_01.jpg, ...): align, diff, find

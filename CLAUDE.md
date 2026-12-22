@@ -41,7 +41,7 @@ Why: Claude writes all the code, so a prototype-then-port step would mean buildi
 
 ## Findings so far (from a first look at the real photo)
 
-- The image is 1940 × 2576 px. The card fills most of the frame and is turned a quarter to the right: rotate it 90° to the left (anticlockwise) to make it upright (confirmed by the owner). The file has no EXIF orientation tag, so nothing rotates it automatically; use `--rotate left`.
+- The image is 1940 × 2576 px. The card fills most of the frame and is turned a quarter to the right: rotate it 90° to the left (anticlockwise) to make it upright (confirmed by the owner). The file has no EXIF orientation tag. Since v0.5 the app and the desktop `card`/`session` commands work out the way up from the printed ring numbers (`CardOrientation`), so `--rotate left` is optional.
 - Sampled colours (BGR): card beige ≈ (158,177,198); floor ≈ (128,140,152); black print ≈ (48,46,46); holes on beige show the floor ≈ (159,174,190); holes in the black show the floor ≈ (154,170,186).
 - **The floor is close to the card colour.** A naive HSV threshold plus a convex-hull quad grabbed part of the floor (the quad came out as [[0,0],[1939,346],[1939,2235],[371,2265]]). Better routes: anchor on the black aiming disc (a high-contrast circle of known 200 mm diameter, which gives centre and scale) and the thin ring lines, then fit the paper edges.
 - Holes are distinguished more by darker value, ragged edges and shadow than by hue. Blue pen loops cross and touch holes, which is the case the marking convention now forbids, but it is present in this photo.
@@ -50,6 +50,7 @@ Why: Claude writes all the code, so a prototype-then-port step would mean buildi
 - Phase 4 results (validation, `python -m rangetools.validate`, report in `docs/phase4/`): all four targets met on 18 realistic synthetic sessions (99.7% clean holes found, 0.4 false per card, 99.7% right group, 95% within 1.9 mm); 287 of 288 loops read. Fixed: loops at the paper edge (closed by the edge), loops left open (closed by their convex hull when the ink follows most of it), loops over an old same-colour loop (old ink counts where they run together), one loop read as two colours (merged), false holes from splitting to make up a count (now only with strong evidence). Still weak: overlapping holes (~80% found; shots through older holes ~63%), and the hard preset (hurried photos: ~137 false holes per card, mostly along the paper edge).
 
 - App v1 first build (PR #7, 2026-11-22): `android/` module with all v1 screens; each CI run publishes a `test-build-N` pre-release with the APK and emulator screenshots (`emulator-check.zip`). The CI artifact store isn't reachable from Claude's sandbox; release assets are.
+- v0.5.1 review findings (2026-12-22): the real photo contains pure-black (0,0,0) pixels inside holes and print, and synthetic photos never do, so never use colour to mean "no data" (`BlackHoleTest`). Synthetic single holes are rounder than real ones: a fitter setting that scores higher on synthetic tight groups split single holes in two on the real photo, so always look at the real photo before loosening `HoleFitter` limits.
 
 ## Engineering conventions
 

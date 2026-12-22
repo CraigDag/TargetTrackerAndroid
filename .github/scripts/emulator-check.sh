@@ -27,7 +27,7 @@ done
 adb logcat -d -s RangeTarget:I > shots/timings.txt
 n=2
 for r in "home" "cardcheck/sample-check" "circle/sample-check/1?from=fix" "results/sample-check/1?from=summary" "results/sample-check/2?from=summary" \
-         "summary/sample-check" "patterns?sid=sample-check" "stats" "patterns" "markup" "plan" "kit" "settings" "guide" "about" "camera"; do
+         "summary/sample-check" "patterns?sid=sample-check" "stats" "diary" "patterns" "markup" "plan" "kit" "kit?tab=Targets" "settings" "guide" "about" "camera"; do
   open "--es route '$r'"
   name="$(printf %02d $n)_$(echo "$r" | cut -d'?' -f1 | tr '/' '_')"
   shot "$name" "$([ "$r" = camera ] && echo 9 || echo 5)"
@@ -36,7 +36,9 @@ for r in "home" "cardcheck/sample-check" "circle/sample-check/1?from=fix" "resul
   n=$((n+1))
 done
 adb logcat -d > shots/logcat.txt
+adb logcat -d -s RangeTarget:I > shots/timings_end.txt; sort -u shots/timings.txt shots/timings_end.txt -o shots/timings.txt
 cat shots/timings.txt
 if grep -q "FATAL EXCEPTION" shots/logcat.txt; then grep -A30 "FATAL EXCEPTION" shots/logcat.txt; exit 1; fi
 grep -q "demo ready" shots/timings.txt || { echo "sample session did not finish"; exit 1; }
 grep -q "carried on from saved state" shots/timings.txt || { echo "round 2 did not carry on from saved state"; exit 1; }
+grep -q "backup restore check ok" shots/timings.txt || { echo "backup did not restore"; exit 1; }

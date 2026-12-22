@@ -22,6 +22,7 @@ import rangetarget.core.debug.DebugSink
 import rangetarget.core.flags.Flag
 import rangetarget.core.flags.FlagCode
 import rangetarget.core.session.AimPoint
+import rangetarget.core.session.Calibre
 import rangetarget.core.session.DrawnLoop
 import rangetarget.core.session.LonePhoto
 import rangetarget.core.session.SessionAnalyzer
@@ -98,13 +99,13 @@ class Engine(private val store: Store, private val scope: CoroutineScope) {
     }
 
     /** Reads round [n]'s photo (already saved in the session folder) against the previous one. */
-    suspend fun round(sessionId: String, n: Int, photoName: String, distanceM: Double, gunId: String?, ammoId: String?) = lock.withLock {
+    suspend fun round(sessionId: String, n: Int, photoName: String, distanceM: Double, gunId: String?, ammoId: String?, hold: String? = null) = lock.withLock {
         val s = store.session(sessionId) ?: throw ShooterMessage("Session not found")
         val dir = store.sessionDir(sessionId)
         val a = ready(s, n - 1)
         val photo = loadPhoto(File(dir, photoName))
         val t0 = System.currentTimeMillis()
-        val r = try { a.analyzer.round(photo, photoName, n) } finally { photo.release() }
+        val r = try { a.analyzer.round(photo, photoName, n, holeMm(gunId, ammoId)) } finally { photo.release() }
         val ms = System.currentTimeMillis() - t0
         if (r.alignment == null) {
             dropActive(a)
@@ -117,10 +118,14 @@ class Engine(private val store: Store, private val scope: CoroutineScope) {
         val shots = r.shots.map { it.copy(groupId = null, fromAimMm = null, flags = it.flags.filter { f -> f in KEEP_SHOT_FLAGS }) }
         val paint = r.groups.mapNotNull { g -> r.ink.firstOrNull { it.id == g.loopId }?.let { DrawnLoop(it.outlineMm, g.aimPointNumber, it.colourName, it.colourRgb) } }
         val many = rangetarget.core.session.PhotoCheck.tooManyHoles(shots.size, s.shotsPerGroup?.let { it * s.groupsPerRound })
-        val round = StoredRound(n, photoName, viewName, distanceM, gunId, ammoId, shots, flags = keep(r.flags) + listOfNotNull(many), paintLoops = paint, hints = r.hints, analysisMillis = ms)
+        val round = StoredRound(n, photoName, viewName, distanceM, gunId, ammoId, shots, flags = keep(r.flags) + listOfNotNull(many), paintLoops = paint, hints = r.hints, hold = hold, analysisMillis = ms)
         android.util.Log.i("RangeTarget", "round $n read in $ms ms: ${shots.size} new holes")
         store.update(sessionId) { it.copy(rounds = it.rounds.filter { x -> x.number < n } + round) }
     }
+
+    /** Hole size from the calibre of the ammo or gun, if one is set and known. */
+    private fun holeMm(gunId: String?, ammoId: String?): Double? =
+        Calibre.holeDiameterMm(store.ammo(ammoId)?.calibre) ?: Calibre.holeDiameterMm(store.gun(gunId)?.calibre)
 
     /** A lone photo from the gallery (Markup, "from device"): every hole is a candidate. */
     suspend fun lone(sessionId: String) = lock.withLock {
@@ -128,7 +133,7 @@ class Engine(private val store: Store, private val scope: CoroutineScope) {
         val dir = store.sessionDir(sessionId)
         val photo = loadPhoto(File(dir, "r01.jpg"))
         val t0 = System.currentTimeMillis()
-        val r = try { LonePhoto.read(photo) } finally { photo.release() }
+        val r = try { LonePhoto.read(photo, holeMm(s.gunId, s.ammoId) ?: 9.0) } finally { photo.release() }
             ?: throw ShooterMessage("Couldn't find an ISSF precision card in this photo. The whole card needs to be in the picture.")
         val ms = System.currentTimeMillis() - t0
         writeJpeg(r.view, File(dir, "v01.jpg")); r.view.release()
@@ -149,7 +154,7 @@ class Engine(private val store: Store, private val scope: CoroutineScope) {
         for (k in 1..rounds) {
             val r = s.round(k) ?: throw ShooterMessage("Round $k's photo is missing, so the next round can't be compared with it")
             val p = loadPhoto(File(dir, r.photo))
-            try { a.analyzer.round(p, r.photo, k) } finally { p.release() }
+            try { a.analyzer.round(p, r.photo, k, holeMm(r.gunId, r.ammoId)) } finally { p.release() }
         }
         a.views.values.forEach { it.release() }; a.views.clear()
         a.roundsFed = rounds
@@ -196,6 +201,7 @@ class Engine(private val store: Store, private val scope: CoroutineScope) {
             FlagCode.BLACK_DISC_DOUBTFUL, FlagCode.RING_FIT_POOR, FlagCode.PAPER_EDGE_MISSING,
             FlagCode.UNRESOLVABLE_CLUSTER, FlagCode.ALIGNMENT_POOR, FlagCode.CARD_NOT_FOUND,
             FlagCode.PHOTO_BLURRY, FlagCode.PHOTO_TOO_FAR, FlagCode.PHOTO_TILTED, FlagCode.PHOTO_UNEVEN_LIGHT, FlagCode.PHOTO_GLARE, FlagCode.PHOTO_TOO_MANY_HOLES,
+            FlagCode.TURNED_UPRIGHT,
         )
         private val KEEP_SHOT_FLAGS = setOf(FlagCode.OVERLAPPING_HOLES, FlagCode.HOLE_ON_PAPER_EDGE, FlagCode.HOLE_UNCERTAIN, FlagCode.HOLE_GREW)
 

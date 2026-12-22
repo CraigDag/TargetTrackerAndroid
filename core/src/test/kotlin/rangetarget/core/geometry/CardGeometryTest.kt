@@ -58,4 +58,20 @@ class CardGeometryTest {
         assertEquals(CardGeometry.exportJson(), file.readText(),
             "test_data/card_geometry.json is out of date; regenerate with: rangetarget geometry --out test_data/card_geometry.json")
     }
+
+    @Test
+    fun `decimal scores follow the ring bands and agree with whole rings`() {
+        val d = 9.0
+        assertEquals(10.9, CardGeometry.decimalScore(PointMm(0.0, 0.0), d))
+        // Inner edge exactly on the 10-ring line: 10.0, and the whole-ring score is 10.
+        assertEquals(10.0, CardGeometry.decimalScore(PointMm(25.0 + d / 2, 0.0), d))
+        assertEquals(10, CardGeometry.scoreByEdge(PointMm(25.0 + d / 2, 0.0), d))
+        assertEquals(9.5, CardGeometry.decimalScore(PointMm(0.0, 37.5 + d / 2), d))
+        assertEquals(0.0, CardGeometry.decimalScore(PointMm(300.0, 0.0), d))
+        for (r in 0..260 step 3) {
+            val p = PointMm(r.toDouble(), 0.0)
+            val whole = CardGeometry.scoreByEdge(p, d)
+            if (whole > 0) assertEquals(whole, minOf(10, CardGeometry.decimalScore(p, d).toInt()), "at $r mm")
+        }
+    }
 }

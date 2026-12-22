@@ -2,6 +2,7 @@ package rangetarget.core.session
 
 import org.opencv.core.Mat
 import rangetarget.core.card.CardFinder
+import rangetarget.core.card.CardOrientation
 import rangetarget.core.flags.Flag
 import rangetarget.core.geometry.CardGeometry
 import rangetarget.core.holes.HoleDetector
@@ -21,8 +22,20 @@ object LonePhoto {
     )
 
     /** [holeDiameterMm] is used for scoring (a 9 mm hole if the calibre isn't known). */
-    fun read(photo: Mat, holeDiameterMm: Double = 9.0, round: Int = 1): Result? {
-        val found = CardFinder.find(photo) ?: return null
+    fun read(original: Mat, holeDiameterMm: Double = 9.0, round: Int = 1): Result? {
+        var found = CardFinder.find(original) ?: return null
+        // A photo taken on its side or upside down: turn it upright from the card's printed numbers.
+        val turns = CardOrientation.measure(found.edges.view).turns
+        val photo = if (turns == 0) original else {
+            found.edges.view.image.release(); found.edges.paperMask.release()
+            val t = CardOrientation.turned(original, turns)
+            found = CardFinder.find(t) ?: run { t.release(); return null }
+            t
+        }
+        try { return readFound(photo, found, holeDiameterMm, round) } finally { if (photo !== original) photo.release() }
+    }
+
+    private fun readFound(photo: Mat, found: CardFinder.Result, holeDiameterMm: Double, round: Int): Result {
         found.edges.view.image.release(); found.edges.paperMask.release()
         val fit = found.fit
         val box = ViewBox.DEFAULT

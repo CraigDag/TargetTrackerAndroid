@@ -62,6 +62,45 @@ class AppFlowTest {
     }
 
     @Test
+    fun `session observation notices groups growing or shrinking, and stays quiet otherwise`() {
+        assertEquals(null, Observations.session(listOf(listOf(2.0, 2.1, 1.9), listOf(3.9, 4.1, 4.0))), "two rounds")
+        assertEquals(null, Observations.session(listOf(listOf(2.0), listOf(2.5), listOf(3.4))), "one group a round")
+        assertEquals(null, Observations.session(listOf(listOf(2.0, 2.6, 1.7, 2.2), listOf(2.0), listOf(2.9, 2.2, 2.6, 2.7))), "a difference chance often makes")
+        assertTrue(Observations.session(listOf(listOf(1.5, 1.6, 1.4, 1.5), listOf(2.0), listOf(2.9, 3.1, 3.0, 2.8)))!!.startsWith("Groups grew"))
+        assertTrue(Observations.session(listOf(listOf(3.0, 3.2, 2.9, 3.1), listOf(2.0), listOf(1.5, 1.6, 1.4, 1.5)))!!.startsWith("Groups got smaller"))
+    }
+
+    @Test
+    fun `the session note stays quiet when nothing really changed`() {
+        val rnd = java.util.Random(7)
+        fun size(): Double { val p = List(5) { PointMm(rnd.nextGaussian(), rnd.nextGaussian()) }; return p.maxOf { a -> p.maxOf { b -> (a - b).radius } } }
+        for ((rounds, groups) in listOf(3 to 4, 4 to 2, 6 to 1, 5 to 4)) {
+            val shown = (1..2000).count { Observations.session(List(rounds) { List(groups) { size() } }) != null }
+            assertTrue(shown < 2000 * 0.05, "$rounds rounds of $groups: note shown $shown times in 2000")
+        }
+    }
+
+    @Test
+    fun `a round photo taken on its side is turned upright and reads like the upright one`() {
+        OpenCvTestSupport.load()
+        val folder = File(OpenCvTestSupport.repoRoot, "test_data/synthetic/realistic_sticker_s0202")
+        fun img(name: String) = Imgcodecs.imread(File(folder, name).path)
+        fun run(turn: Int): RoundResult {
+            val a = SessionAnalyzer(null, DebugSink.NONE)
+            a.baseline(img("baseline.jpg"), "baseline.jpg")
+            val photo = rangetarget.core.card.CardOrientation.turned(img("round_01.jpg"), turn)
+            return a.round(photo, "round_01.jpg", 1).also { a.release() }
+        }
+        val upright = run(0); val sideways = run(1)
+        assertTrue(upright.flags.none { it.code == FlagCode.TURNED_UPRIGHT })
+        assertTrue(sideways.flags.any { it.code == FlagCode.TURNED_UPRIGHT }, "turned flag")
+        assertTrue(kotlin.math.abs(upright.shots.size - sideways.shots.size) <= 1, "${upright.shots.size} vs ${sideways.shots.size} holes")
+        // Same holes in the same places (card mm), to within a millimetre or so.
+        val near = sideways.shots.count { s -> upright.shots.any { (it.centreMm - s.centreMm).radius < 1.5 } }
+        assertTrue(near >= sideways.shots.size - 1, "$near of ${sideways.shots.size} in the same place")
+    }
+
+    @Test
     fun `a lone photo lists every hole on the real card`() {
         OpenCvTestSupport.load()
         val f = File(OpenCvTestSupport.repoRoot, "test_data/real/2026-11-21_card01_final.jpg")
@@ -72,6 +111,10 @@ class AppFlowTest {
         assertTrue(r.shots.size in 100..140, "holes ${r.shots.size}")
         assertTrue(r.shots.all { it.score in 0..10 })
         r.view.release()
+        // The same photo as it came off the phone (on its side, no EXIF turn) is turned upright by itself.
+        val raw = LonePhoto.read(Imgcodecs.imread(f.path))!!
+        assertTrue(kotlin.math.abs(raw.shots.size - r.shots.size) <= 3, "raw ${raw.shots.size} vs turned ${r.shots.size}")
+        raw.view.release()
     }
 
     @Test

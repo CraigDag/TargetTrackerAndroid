@@ -81,4 +81,6 @@ enum class FlagCode {
     PHOTO_GLARE,
     /** Far more new holes than shots planned: the photo probably differs from the last one. */
     PHOTO_TOO_MANY_HOLES,
+    /** The photo was on its side or upside down and was turned upright from the card's printed numbers. */
+    TURNED_UPRIGHT,
 }
