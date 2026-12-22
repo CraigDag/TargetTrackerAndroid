@@ -376,7 +376,7 @@ class SessionAnalyzer(
         /** A measured hole more than this much bigger than the bullet isn't a single hole. */
         const val MAX_RIM_MM = 1.75
         /** A hole shows at least this share of the bullet's width (paper springs back). */
-        const val MIN_VISIBLE = 0.85
+        const val MIN_VISIBLE = 0.95
         /** Smallest blur difference (as extra blur, pixels of the flattened view) worth matching. */
         const val MATCH_MIN_PX = 0.5
     }
